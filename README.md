@@ -1,16 +1,26 @@
-# AI Readiness Analyzer
+# AgentCompass
 
-**Deterministic AI-readiness scoring for GitHub Copilot and Claude Code repository configuration.**
-
-Point it at a repository. Get back a reproducible score, a letter grade, and a
-ranked list of concrete fixes — computed entirely by static analysis, with
-zero model calls in the scoring path. Same commit in, byte-identical report
-out, every time.
+**Is your repo ready for AI coding agents? Get a score, a grade, and a ranked
+list of fixes for GitHub Copilot and Claude Code — deterministic, offline, no
+model calls.**
 
 [![CI](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml/badge.svg)](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Score your repo](https://img.shields.io/badge/AI%20readiness-score%20your%20repo-7057ff.svg)](https://github.com/YoavLax/agent-compass)
+
+## Try it
+
+With [uv](https://docs.astral.sh/uv/) installed, from inside your repository:
+
+```bash
+uvx --from git+https://github.com/YoavLax/agent-compass airx .
+```
+
+Or paste any public GitHub URL into the
+**[hosted web UI](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/)**.
+
+## What a report looks like
 
 ```
 AI Readiness Analyzer — /path/to/some/repo
@@ -42,10 +52,8 @@ Top fixes (estimated score gain):
     fail-on: error
 ```
 
-No local setup needed to try it first: paste any public GitHub URL into
-**[AgentCompass](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/)**,
-the hosted, clone-free web UI, or run `docker compose up` to host it yourself
-— see [Quickstart](#quickstart) below.
+To host the web UI yourself, run `docker compose up` — see
+[Quickstart](#quickstart) below.
 
 > **Status: v1.0.0 "AgentCompass."** All eight scoring pillars are
 > live with a catalog of 104 rules, platform sub-scores, waivers,
@@ -95,7 +103,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
 pip install -e .
 
-airx analyze /path/to/some/repo
+airx /path/to/some/repo      # short for: airx analyze /path/to/some/repo
 ```
 
 PATH can also be a remote repository — a GitHub `owner/repo` shorthand or any
@@ -263,6 +271,12 @@ network access, and no wall-clock or environment dependence anywhere in the
 scoring path — see [`plan.md`](docs/plan.md) §3 for the determinism contract and
 `tests/test_determinism.py` for its enforcement.
 
+### Test fixtures are not scored
+
+Sample repositories used as test data are often broken on purpose, so agent
+files under `__fixtures__/`, `testdata/`, or a `fixtures/` directory inside
+`test/`, `tests/`, `__tests__/` or `spec/` are ignored.
+
 ## The scoring model, briefly
 
 Each pillar splits into a **presence** score (does the relevant artifact
@@ -312,6 +326,7 @@ buried warning.
 ## Commands
 
 ```
+airx PATH         [analyze options]              # short for `airx analyze PATH`
 airx analyze PATH [--format terminal|json|md|sarif] [-o FILE]
                   [--html [FILE]]
                   [--profile minimal|standard|enterprise]

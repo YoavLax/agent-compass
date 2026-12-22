@@ -82,7 +82,19 @@ def _clone_repo(url: str, ref: str | None) -> Path:
     return clone_dir
 
 
-@click.group()
+class _DefaultToAnalyze(click.Group):
+    """Treat `airx <path-or-repo>` as `airx analyze <path-or-repo>`."""
+
+    def resolve_command(self, ctx, args):
+        name = args[0]
+        if self.get_command(ctx, name) is None and (
+            Path(name).is_dir() or _resolve_repo_url(name) is not None
+        ):
+            args = ["analyze", *args]
+        return super().resolve_command(ctx, args)
+
+
+@click.group(cls=_DefaultToAnalyze)
 @click.version_option(package_name="ai-repo-analyzer")
 def main() -> None:
     """AI Readiness Analyzer — deterministic AI-readiness scoring."""

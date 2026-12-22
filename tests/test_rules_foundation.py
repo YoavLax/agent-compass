@@ -177,9 +177,16 @@ def test_entrypoint_parses_undecodable_utf8_is_error(tmp_path):
 
 
 def test_entrypoint_parses_not_applicable_without_entrypoint_artifacts(tmp_path):
-    # AGENTS.md is not an ENTRYPOINT_* artifact kind, so the rule stays N/A.
-    root = _repo(tmp_path, {"AGENTS.md": "# Agents\n"})
+    # Only the root AGENTS.md is an entry point; nested ones are scoped files.
+    root = _repo(tmp_path, {"packages/api/AGENTS.md": "# Agents\n"})
     assert foundation.check_entrypoint_parses(_index(root)) is None
+
+
+def test_entrypoint_parses_covers_root_agents_md(tmp_path):
+    root = _repo(tmp_path, {"AGENTS.md": "---\nname: [unterminated\n---\n"})
+    sat, diags = foundation.check_entrypoint_parses(_index(root))
+    assert sat == 0.0
+    assert str(diags[0][0]) == "AGENTS.md"
 
 
 # --- foundation.claude.entrypoint --------------------------------------------

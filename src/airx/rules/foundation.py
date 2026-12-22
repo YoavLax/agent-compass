@@ -384,7 +384,10 @@ def check_imports_resolve(index: ArtifactIndex):
                     "says about it.",
 )
 def check_entrypoint_parses(index: ArtifactIndex):
-    entrypoints = [a for a in index.artifacts if a.kind in _ENTRYPOINT_KINDS]
+    entrypoints = [
+        a for a in index.artifacts
+        if a.kind in _ENTRYPOINT_KINDS or a.rel_path == PurePosixPath("AGENTS.md")
+    ]
     if not entrypoints:
         return None
     diags: list[tuple] = []
@@ -471,17 +474,11 @@ def _is_pure_bridge(doc: ParsedDocument) -> bool:
 
 def _consistency_candidates(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
     """Entry-point docs eligible for the divergence comparison: the always-on
-    entry points plus the root AGENTS.md (nested AGENTS.md files are legitimately
-    scoped differently and are excluded), minus pure bridges and near-empty stubs
-    (both already penalized by other rules and carry no independent signal)."""
-    candidates = list(zip(_entrypoints(index), index.entrypoint_paths()))
-    for a in index.artifacts:
-        if (a.kind == ArtifactKind.AGENTS_MD and a.rel_path == PurePosixPath("AGENTS.md")
-                and a.doc is not None):
-            candidates.append((a.doc, a.rel_path))
-            break
+    entry points (nested AGENTS.md files are legitimately scoped differently
+    and are not among them), minus pure bridges and near-empty stubs (both
+    already penalized by other rules and carry no independent signal)."""
     return [
-        (doc, path) for doc, path in candidates
+        (doc, path) for doc, path in zip(_entrypoints(index), index.entrypoint_paths())
         if doc.line_count >= 5 and not _is_pure_bridge(doc)
     ]
 

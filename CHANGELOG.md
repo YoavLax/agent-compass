@@ -8,6 +8,21 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+### Added
+- `airx <path-or-repo>` is shorthand for `airx analyze <path-or-repo>`.
+- Social preview image and Open Graph tags for the web UI.
+
+### Changed
+- Ruleset `0.6.0` (D7): **scores change** for repositories with a root
+  `AGENTS.md` or with agent files inside test fixtures.
+
+### Fixed
+- The root `AGENTS.md` is now graded as an entry point. It previously counted
+  as present, but commands and guidance written in it were never read by the
+  content rules.
+- Agent files in test fixtures (`__fixtures__/`, `testdata/`, or `fixtures/`
+  inside a test directory) are no longer scored as the repository's own.
+
 ## [1.0.0] — 2026-11-22 — "AgentCompass"
 
 AgentCompass — your compass for AI-agent-ready repos: a web UI over the analyzer.

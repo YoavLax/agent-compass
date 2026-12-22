@@ -137,3 +137,26 @@ def test_skill_discovered_in_all_three_roots(tmp_path: Path) -> None:
         _write(tmp_path, f"{root}/demo/SKILL.md", "---\nname: demo\ndescription: Does a demo when asked.\n---\nBody.\n")
     index = _index(tmp_path)
     assert len(index.skills) == 3
+
+
+def test_test_fixtures_are_not_classified_as_artifacts(tmp_path: Path) -> None:
+    broken = "---\nname: [unterminated\n---\n"
+    for base in ("tests/fixtures/repo", "pkg/__fixtures__", "pkg/testdata"):
+        _write(tmp_path, f"{base}/.github/skills/broken/SKILL.md", broken)
+        _write(tmp_path, f"{base}/AGENTS.md", "# Sample\n")
+    _write(tmp_path, "skills/fixtures/SKILL.md", "---\nname: fixtures\ndescription: x\n---\n")
+
+    index = _index(tmp_path)
+
+    assert [str(a.rel_path) for a in index.artifacts] == ["skills/fixtures/SKILL.md"]
+    assert index.tree.resolves("pkg/testdata/AGENTS.md")
+
+
+def test_only_root_agents_md_is_an_entry_point(tmp_path: Path) -> None:
+    _write(tmp_path, "AGENTS.md", "# Agents\n")
+    _write(tmp_path, "packages/api/AGENTS.md", "# Nested\n")
+
+    index = _index(tmp_path)
+
+    assert index.entrypoint_docs() == (index.agents_md,)
+    assert index.entrypoint_paths() == (PurePosixPath("AGENTS.md"),)

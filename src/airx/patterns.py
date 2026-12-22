@@ -178,8 +178,29 @@ DISCOVERY_PATTERNS: tuple[PatternSpec, ...] = (
 )
 
 
+_TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec"})
+
+
+def is_test_fixture(rel: PurePosixPath) -> bool:
+    """Whether `rel` is test data, such as a deliberately broken sample repo.
+
+    `__fixtures__` (Jest) and `testdata` (ignored by the Go toolchain) are
+    unambiguous. A plain `fixtures` directory counts only below a test
+    directory, so a skill that happens to be named `fixtures` is still scored.
+    """
+    dirs = rel.parts[:-1]
+    in_test_dir = False
+    for part in dirs:
+        if part in ("__fixtures__", "testdata") or (part == "fixtures" and in_test_dir):
+            return True
+        in_test_dir = in_test_dir or part in _TEST_DIRS
+    return False
+
+
 def classify(rel: PurePosixPath) -> tuple[ArtifactKind, Platform] | None:
     """Return the artifact kind and platform for a path, or None for plain files."""
+    if is_test_fixture(rel):
+        return None
     for spec in DISCOVERY_PATTERNS:
         if spec.matcher(rel):
             if spec.kind == ArtifactKind.AGENT:

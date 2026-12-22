@@ -328,3 +328,17 @@ def test_hooks_enforces_lint_violated_when_no_hook_mentions_lint(tmp_path):
     sat, diags = verification.check_hooks_enforces_lint(index)
     assert sat == 0.0
     assert diags[0].severity == Severity.INFO
+
+
+def test_test_command_in_agents_md_is_recognised(tmp_path):
+    from airx import fs
+    from airx.discovery import build_index
+    from airx.scoring import score
+
+    (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Testing\n\nRun `pytest` after changes.\n", encoding="utf-8")
+
+    card = score(build_index(fs.scan(tmp_path)))
+
+    result = next(e for e in card.evaluations if e.meta.id == "verify.test-command.documented")
+    assert result.applicable and result.satisfaction == 1.0

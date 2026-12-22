@@ -78,6 +78,7 @@ class ArtifactIndex:
     gemini_md: ParsedDocument | None = None
     gemini_md_path: PurePosixPath | None = None
     setup_steps: Artifact | None = None
+    agents_md: ParsedDocument | None = None  # the root AGENTS.md only
     tree: RepoTree | None = None
     facts: RepoFacts | None = None
 
@@ -95,7 +96,7 @@ class ArtifactIndex:
     def entrypoint_docs(self) -> tuple[ParsedDocument, ...]:
         """The always-on entry points that exist, in stable order."""
         return tuple(
-            d for d in (self.copilot_instructions, self.claude_md, self.gemini_md)
+            d for d in (self.copilot_instructions, self.agents_md, self.claude_md, self.gemini_md)
             if d is not None
         )
 
@@ -108,6 +109,8 @@ class ArtifactIndex:
                 if a.kind == ArtifactKind.ENTRYPOINT_COPILOT and a.doc is self.copilot_instructions:
                     paths.append(a.rel_path)
                     break
+        if self.agents_md is not None:
+            paths.append(PurePosixPath("AGENTS.md"))
         if self.claude_md is not None and self.claude_md_path is not None:
             paths.append(self.claude_md_path)
         if self.gemini_md is not None and self.gemini_md_path is not None:
@@ -205,6 +208,11 @@ def build_index(tree: RepoTree) -> ArtifactIndex:
     agents_md_paths = tuple(a.rel_path for a in by_kind[ArtifactKind.AGENTS_MD])
     agents_md_nested = tuple(p for p in agents_md_paths if len(p.parts) > 1)
 
+    agents_md = next(
+        (a.doc for a in by_kind[ArtifactKind.AGENTS_MD] if a.rel_path == PurePosixPath("AGENTS.md")),
+        None,
+    )
+
     settings = by_kind[ArtifactKind.CLAUDE_SETTINGS]
 
     gemini = by_kind[ArtifactKind.ENTRYPOINT_GEMINI]
@@ -236,6 +244,7 @@ def build_index(tree: RepoTree) -> ArtifactIndex:
             a.rel_path for a in by_kind[ArtifactKind.CLAUDE_LOCAL_MD]
         ),
         agents_md_nested=agents_md_nested,
+        agents_md=agents_md,
         commands=tuple(by_kind[ArtifactKind.COMMAND]),
         gemini_md=gemini_md,
         gemini_md_path=gemini_md_path,

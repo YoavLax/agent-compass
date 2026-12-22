@@ -223,3 +223,16 @@ def test_init_scaffolds_and_refuses_overwrite(tmp_path: Path):
         assert second.exit_code == 2
         forced = runner.invoke(main, ["init", "--force"])
         assert forced.exit_code == 0
+
+
+def test_bare_path_defaults_to_analyze():
+    fixture = str(FIXTURES / "repo_good_skill")
+    bare = _run(fixture, "--format", "json")
+    assert bare.exit_code == 0, bare.output
+    assert bare.output == _run("analyze", fixture, "--format", "json").output
+
+
+def test_unknown_command_is_still_rejected():
+    result = _run("analyse")
+    assert result.exit_code == 2
+    assert "No such command" in result.output
