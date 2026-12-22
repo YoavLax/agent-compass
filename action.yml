@@ -79,7 +79,7 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Install ai-repo-analyzer (pinned to this action's ref)
+    - name: Install agentcompass-cli (pinned to this action's ref)
       shell: bash
       # github.action_path is this repo checked out at whatever ref/tag the
       # caller pinned in `uses:` — installing from it means no separate

@@ -100,6 +100,31 @@ def _entrypoints(index: ArtifactIndex) -> list[ParsedDocument]:
     return list(index.entrypoint_docs())
 
 
+#: Like `_IMPORT_RE`, but also matching targets that start with a dot, such as
+#: `@.github/copilot-instructions.md` and `@../AGENTS.md`.
+_BRIDGE_IMPORT_RE = re.compile(r"(?m)(?:^|\s)@([A-Za-z0-9_./-]+)")
+
+
+def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
+    """Entry points to grade for shape and coverage. A pure bridge to another
+    entry point (a CLAUDE.md holding only `@AGENTS.md`) is left out: its content
+    is the imported file, which is graded in its own right."""
+    paths = index.entrypoint_paths()
+    graded = {p.as_posix() for p in paths}
+    out = []
+    for doc, path in zip(_entrypoints(index), paths):
+        body = md.strip_code(doc.body)
+        targets = {
+            posixpath.normpath(posixpath.join(path.parent.as_posix(), token))
+            for token in _BRIDGE_IMPORT_RE.findall(body)
+        }
+        rest = re.sub(r"\s+", "", _BRIDGE_IMPORT_RE.sub("", body))
+        if targets and targets <= graded - {path.as_posix()} and len(rest) < 40:
+            continue
+        out.append((doc, path))
+    return out
+
+
 @rule(
     id="foundation.entrypoint.present", pillar=Pillar.FOUNDATION, scope=RuleScope.REPO,
     applicability=Applicability.PRESENCE, weight=10, severity=Severity.ERROR,
@@ -220,14 +245,13 @@ def check_agentsmd_bridged(index: ArtifactIndex):
     effort="authoring",
 )
 def check_entrypoint_length(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     sats: list[float] = []
     diags: list[tuple] = []
     lo_ideal, hi_ideal = config.ENTRYPOINT_IDEAL_LINES
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         n = doc.line_count
         if lo_ideal <= n <= hi_ideal:
             sats.append(1.0)
@@ -258,13 +282,12 @@ def check_entrypoint_length(index: ArtifactIndex):
     effort="authoring",
 )
 def check_entrypoint_structured(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     sats: list[float] = []
     diags: list[tuple] = []
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         heading_count = len(_HEADING_RE.findall(doc.raw_text))
         if heading_count >= 2:
             sats.append(1.0)
@@ -292,14 +315,13 @@ def check_entrypoint_structured(index: ArtifactIndex):
     effort="authoring",
 )
 def check_sections_coverage(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     total = len(_SECTION_SIGNALS)
     sats: list[float] = []
     diags: list[tuple] = []
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         covered = _covered_signals(doc)
         missing = [name for name, _ in _SECTION_SIGNALS if name not in covered]
         k = len(covered)
@@ -384,7 +406,10 @@ def check_imports_resolve(index: ArtifactIndex):
                     "says about it.",
 )
 def check_entrypoint_parses(index: ArtifactIndex):
-    entrypoints = [a for a in index.artifacts if a.kind in _ENTRYPOINT_KINDS]
+    entrypoints = [
+        a for a in index.artifacts
+        if a.kind in _ENTRYPOINT_KINDS or a.rel_path == PurePosixPath("AGENTS.md")
+    ]
     if not entrypoints:
         return None
     diags: list[tuple] = []
@@ -471,17 +496,11 @@ def _is_pure_bridge(doc: ParsedDocument) -> bool:
 
 def _consistency_candidates(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
     """Entry-point docs eligible for the divergence comparison: the always-on
-    entry points plus the root AGENTS.md (nested AGENTS.md files are legitimately
-    scoped differently and are excluded), minus pure bridges and near-empty stubs
-    (both already penalized by other rules and carry no independent signal)."""
-    candidates = list(zip(_entrypoints(index), index.entrypoint_paths()))
-    for a in index.artifacts:
-        if (a.kind == ArtifactKind.AGENTS_MD and a.rel_path == PurePosixPath("AGENTS.md")
-                and a.doc is not None):
-            candidates.append((a.doc, a.rel_path))
-            break
+    entry points (nested AGENTS.md files are legitimately scoped differently
+    and are not among them), minus pure bridges and near-empty stubs (both
+    already penalized by other rules and carry no independent signal)."""
     return [
-        (doc, path) for doc, path in candidates
+        (doc, path) for doc, path in zip(_entrypoints(index), index.entrypoint_paths())
         if doc.line_count >= 5 and not _is_pure_bridge(doc)
     ]
 
