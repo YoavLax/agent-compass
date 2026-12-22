@@ -100,6 +100,11 @@ def _entrypoints(index: ArtifactIndex) -> list[ParsedDocument]:
     return list(index.entrypoint_docs())
 
 
+#: Like `_IMPORT_RE`, but also matching targets that start with a dot, such as
+#: `@.github/copilot-instructions.md` and `@../AGENTS.md`.
+_BRIDGE_IMPORT_RE = re.compile(r"(?m)(?:^|\s)@([A-Za-z0-9_./-]+)")
+
+
 def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
     """Entry points to grade for shape and coverage. A pure bridge to another
     entry point (a CLAUDE.md holding only `@AGENTS.md`) is left out: its content
@@ -108,11 +113,13 @@ def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, Pur
     graded = {p.as_posix() for p in paths}
     out = []
     for doc, path in zip(_entrypoints(index), paths):
+        body = md.strip_code(doc.body)
         targets = {
             posixpath.normpath(posixpath.join(path.parent.as_posix(), token))
-            for token in _IMPORT_RE.findall(md.strip_code(doc.body))
+            for token in _BRIDGE_IMPORT_RE.findall(body)
         }
-        if targets and targets <= graded - {path.as_posix()} and _is_pure_bridge(doc):
+        rest = re.sub(r"\s+", "", _BRIDGE_IMPORT_RE.sub("", body))
+        if targets and targets <= graded - {path.as_posix()} and len(rest) < 40:
             continue
         out.append((doc, path))
     return out

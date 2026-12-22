@@ -393,3 +393,11 @@ def test_bridge_to_agents_md_is_not_graded_as_its_own_entrypoint(tmp_path):
         _, diags = check(index)
         assert all(str(path) == "AGENTS.md" for path, _ in diags)
     assert foundation.check_entrypoint_structured(index)[0] == 1.0
+
+
+def test_bridge_to_copilot_instructions_is_not_graded_twice(tmp_path):
+    root = _repo(tmp_path, {
+        ".github/copilot-instructions.md": "# Overview\n\n## Guidelines\n\nUse ruff.\n",
+        "CLAUDE.md": "@.github/copilot-instructions.md\n",
+    })
+    assert foundation.check_entrypoint_structured(_index(root)) == (1.0, [])
