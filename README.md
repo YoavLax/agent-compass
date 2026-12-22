@@ -7,7 +7,7 @@ model calls.**
 [![CI](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml/badge.svg)](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
-[![Score your repo](https://img.shields.io/badge/AI%20readiness-score%20your%20repo-7057ff.svg)](https://github.com/YoavLax/agent-compass)
+[![AI-Ready: A](https://img.shields.io/badge/AI--Ready-A%2091%2F100-brightgreen)](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/?repo=YoavLax/agent-compass)
 
 ## Try it
 
