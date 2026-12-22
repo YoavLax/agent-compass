@@ -95,7 +95,7 @@ class _DefaultToAnalyze(click.Group):
 
 
 @click.group(cls=_DefaultToAnalyze)
-@click.version_option(package_name="ai-repo-analyzer")
+@click.version_option(package_name="agentcompass-cli")
 def main() -> None:
     """AI Readiness Analyzer — deterministic AI-readiness scoring."""
 

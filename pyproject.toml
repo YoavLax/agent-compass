@@ -1,5 +1,5 @@
 [project]
-name = "ai-repo-analyzer"
+name = "agentcompass-cli"
 version = "1.0.0"
 description = "Deterministic AI-readiness scorer for GitHub Copilot and Claude Code repository configuration."
 readme = "README.md"
@@ -42,6 +42,8 @@ Changelog = "https://github.com/YoavLax/agent-compass/blob/main/CHANGELOG.md"
 
 [project.scripts]
 airx = "airx.cli:_run"
+# Same command under the package name, so `uvx agentcompass-cli` works.
+agentcompass-cli = "airx.cli:_run"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]

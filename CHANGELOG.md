@@ -11,8 +11,11 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 ### Added
 - `airx <path-or-repo>` is shorthand for `airx analyze <path-or-repo>`.
 - Social preview image and Open Graph tags for the web UI.
+- PyPI publishing workflow, run when a GitHub release is published.
 
 ### Changed
+- The Python package is now named `agentcompass-cli` (was `ai-repo-analyzer`).
+  The `airx` command is unchanged.
 - Ruleset `0.6.0` (D7): **scores change** for repositories with a root
   `AGENTS.md` or with agent files inside test fixtures.
 

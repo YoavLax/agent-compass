@@ -351,7 +351,7 @@ inventory) — default path `airx-report.html` when no `FILE` is given.
 ## GitHub Action
 
 Run the analyzer in CI without publishing or installing anything yourself —
-the composite action installs `ai-repo-analyzer` straight from the pinned
+the composite action installs `agentcompass-cli` straight from the pinned
 `uses:` ref, so a tag (e.g. `@v1`) is the only version contract:
 
 ```yaml
