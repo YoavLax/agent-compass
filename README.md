@@ -14,7 +14,7 @@ model calls.**
 With [uv](https://docs.astral.sh/uv/) installed, from inside your repository:
 
 ```bash
-uvx --from git+https://github.com/YoavLax/agent-compass airx .
+uvx agentcompass-cli .
 ```
 
 Or paste any public GitHub URL into the
