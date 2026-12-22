@@ -25,6 +25,8 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 - The root `AGENTS.md` is now graded as an entry point. It previously counted
   as present, but commands and guidance written in it were never read by the
   content rules.
+- A `CLAUDE.md` that only imports another entry point is no longer graded for
+  length, headings and section coverage as if it were a separate document.
 - Agent files in test fixtures (`__fixtures__/`, `testdata/`, or `fixtures/`
   inside a test directory) are no longer scored as the repository's own.
 

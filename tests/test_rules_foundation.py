@@ -376,3 +376,20 @@ def test_entrypoints_consistent_flags_divergence(tmp_path):
     assert diag.severity == Severity.INFO
     assert "CLAUDE.md" in diag.message
     assert "copilot-instructions.md" in diag.message
+
+
+def test_bridge_to_agents_md_is_not_graded_as_its_own_entrypoint(tmp_path):
+    root = _repo(tmp_path, {
+        "AGENTS.md": "# Overview\n\n## Guidelines\n\nUse ruff.\n",
+        ".claude/CLAUDE.md": "@../AGENTS.md\n",
+    })
+    index = _index(root)
+
+    for check in (
+        foundation.check_entrypoint_length,
+        foundation.check_entrypoint_structured,
+        foundation.check_sections_coverage,
+    ):
+        _, diags = check(index)
+        assert all(str(path) == "AGENTS.md" for path, _ in diags)
+    assert foundation.check_entrypoint_structured(index)[0] == 1.0

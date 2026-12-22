@@ -100,6 +100,24 @@ def _entrypoints(index: ArtifactIndex) -> list[ParsedDocument]:
     return list(index.entrypoint_docs())
 
 
+def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
+    """Entry points to grade for shape and coverage. A pure bridge to another
+    entry point (a CLAUDE.md holding only `@AGENTS.md`) is left out: its content
+    is the imported file, which is graded in its own right."""
+    paths = index.entrypoint_paths()
+    graded = {p.as_posix() for p in paths}
+    out = []
+    for doc, path in zip(_entrypoints(index), paths):
+        targets = {
+            posixpath.normpath(posixpath.join(path.parent.as_posix(), token))
+            for token in _IMPORT_RE.findall(md.strip_code(doc.body))
+        }
+        if targets and targets <= graded - {path.as_posix()} and _is_pure_bridge(doc):
+            continue
+        out.append((doc, path))
+    return out
+
+
 @rule(
     id="foundation.entrypoint.present", pillar=Pillar.FOUNDATION, scope=RuleScope.REPO,
     applicability=Applicability.PRESENCE, weight=10, severity=Severity.ERROR,
@@ -220,14 +238,13 @@ def check_agentsmd_bridged(index: ArtifactIndex):
     effort="authoring",
 )
 def check_entrypoint_length(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     sats: list[float] = []
     diags: list[tuple] = []
     lo_ideal, hi_ideal = config.ENTRYPOINT_IDEAL_LINES
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         n = doc.line_count
         if lo_ideal <= n <= hi_ideal:
             sats.append(1.0)
@@ -258,13 +275,12 @@ def check_entrypoint_length(index: ArtifactIndex):
     effort="authoring",
 )
 def check_entrypoint_structured(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     sats: list[float] = []
     diags: list[tuple] = []
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         heading_count = len(_HEADING_RE.findall(doc.raw_text))
         if heading_count >= 2:
             sats.append(1.0)
@@ -292,14 +308,13 @@ def check_entrypoint_structured(index: ArtifactIndex):
     effort="authoring",
 )
 def check_sections_coverage(index: ArtifactIndex):
-    docs = _entrypoints(index)
+    docs = _content_entrypoints(index)
     if not docs:
         return None
-    paths = index.entrypoint_paths()
     total = len(_SECTION_SIGNALS)
     sats: list[float] = []
     diags: list[tuple] = []
-    for doc, path in zip(docs, paths):
+    for doc, path in docs:
         covered = _covered_signals(doc)
         missing = [name for name, _ in _SECTION_SIGNALS if name not in covered]
         k = len(covered)
