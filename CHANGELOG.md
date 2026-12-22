@@ -8,6 +8,8 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-22
+
 ### Added
 - `airx <path-or-repo>` is shorthand for `airx analyze <path-or-repo>`.
 - Social preview image and Open Graph tags for the web UI.
