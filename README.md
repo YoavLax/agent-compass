@@ -20,27 +20,18 @@ uvx agentcompass-cli .
 Or paste any public GitHub URL into the
 **[hosted web UI](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/)**.
 
-## What a report looks like
+![AgentCompass scoring a repository in the terminal](https://raw.githubusercontent.com/YoavLax/agent-compass/main/docs/img/demo.gif)
 
+## Show your score
+
+```bash
+uvx agentcompass-cli . --format badge
 ```
-AI Readiness Analyzer — /path/to/some/repo
 
-Overall score: 61.1/100   Grade: D
-Platforms:     copilot 62.5   claude 61.1   parity delta 1.4
-
-Pillars:
-  foundation      86.4%   (presence 100.0%, quality  77.3%, weight 20, 9 rules)
-  skills          99.8%   (presence 100.0%, quality  99.6%, weight 15, 37 rules)
-  ...
-
-Findings (20):
-  [error  ] skills.name.dirname-match   .github/skills/deploy/SKILL.md
-            Name 'deployer' does not match parent directory 'deploy'. VS Code/Copilot silently fails to load this skill.
-
-Top fixes (estimated score gain):
-  1. +4.8  [additive      ] verify.test-command.documented
-     Document the repository's test command in an entry point so agents can verify their work.
-```
+prints a Markdown badge to paste into your README. Run it with `owner/name`
+instead of `.` to link the badge to that repository's live report. The web UI
+offers the same snippet for each online scan. It is a static image, so regenerate it after your
+score changes.
 
 ### Add it to CI in 5 lines
 
@@ -78,6 +69,19 @@ its description is too vague.
 AI Readiness Analyzer answers "is this repo actually ready for an AI agent?"
 the same way a linter answers "does this code compile" — deterministically,
 offline, and with a specific file and line number for every issue.
+
+## How it compares
+
+Other tools score AI readiness too, with a different focus:
+
+- [AgentRC](https://github.com/microsoft/agentrc) (Microsoft) scores repository
+  readiness and also generates and evaluates instruction files.
+- [AgentReady](https://github.com/ambient-code/agentready) assesses a broad set
+  of code quality, documentation, testing and infrastructure attributes.
+
+AgentCompass concentrates on the agent configuration itself: whether your
+instructions, skills, agents, hooks and MCP files will load and work in GitHub
+Copilot and Claude Code. Scoring is static, with no model calls.
 
 ## What it checks
 
@@ -271,6 +275,21 @@ network access, and no wall-clock or environment dependence anywhere in the
 scoring path — see [`plan.md`](docs/plan.md) §3 for the determinism contract and
 `tests/test_determinism.py` for its enforcement.
 
+### Repositories without skills or agents
+
+A missing capability scores zero in its pillar, so removing a flawed skill can
+never raise a score. If your repository has no use for skills, custom agents or
+prompt files, leave them out of the score with `.airx.yml`:
+
+```yaml
+ignore:
+  - skills.
+  - agents.
+  - prompts.
+```
+
+The ignored rules are listed in the JSON report.
+
 ### Test fixtures are not scored
 
 Sample repositories used as test data are often broken on purpose, so agent
@@ -327,7 +346,7 @@ buried warning.
 
 ```
 airx PATH         [analyze options]              # short for `airx analyze PATH`
-airx analyze PATH [--format terminal|json|md|sarif] [-o FILE]
+airx analyze PATH [--format terminal|json|md|sarif|badge] [-o FILE]
                   [--html [FILE]]
                   [--profile minimal|standard|enterprise]
                   [--platform copilot|claude|all]

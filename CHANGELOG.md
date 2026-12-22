@@ -8,6 +8,11 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+### Added
+- `--format badge` prints a Markdown score badge; the web UI has a matching
+  copy button.
+- "New rule" issue template.
+
 ## [1.1.0] — 2026-12-22
 
 ### Added

@@ -34,7 +34,7 @@ def to_terminal(index: ArtifactIndex, card: ScoreCard) -> str:
     lines.append("Pillars:")
     for p in card.pillars:
         if p.score is None:
-            reason = "0 rules registered" if p.rule_count == 0 else "weight 0 in profile"
+            reason = "no applicable rules" if p.rule_count == 0 else "weight 0 in profile"
             lines.append(f"  {p.pillar.value:<14} not scored ({reason})")
             continue
         lines.append(

@@ -236,3 +236,23 @@ def test_unknown_command_is_still_rejected():
     result = _run("analyse")
     assert result.exit_code == 2
     assert "No such command" in result.output
+
+
+def test_badge_truncates_the_score_and_links_to_the_project_for_local_paths():
+    result = _run("analyze", str(FIXTURES / "repo_good_skill"), "--format", "badge")
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == (
+        "[![AI-Ready: A](https://img.shields.io/badge/AI--Ready-A%2095%2F100-brightgreen)]"
+        "(https://github.com/YoavLax/agent-compass)"
+    )
+
+
+def test_badge_links_to_the_live_report_of_a_github_repo():
+    from airx import fs
+    from airx.discovery import build_index
+    from airx.report.badge import to_badge
+    from airx.scoring import score
+
+    card = score(build_index(fs.scan(FIXTURES / "repo_good_skill")))
+
+    assert to_badge(card, "owner/name").endswith("azurecontainerapps.io/?repo=owner/name)")
