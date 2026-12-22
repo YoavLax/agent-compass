@@ -1,0 +1,36 @@
+name: New rule
+description: Propose a new scoring check
+title: "New rule: "
+body:
+  - type: textarea
+    id: check
+    attributes:
+      label: What should the rule check?
+      description: Describe the files it reads and what counts as pass, fail, and not applicable.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Spec or documented failure mode
+      description: A link that justifies the rule. "Seems like good practice" is not enough.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which agent does it affect?
+      options:
+        - GitHub Copilot
+        - Claude Code
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A repository or snippet that should fail the rule.
+  - type: markdown
+    attributes:
+      value: "Want to implement it yourself? See [Contributing a rule](https://github.com/YoavLax/agent-compass/blob/main/docs/CONTRIBUTING_A_RULE.md)."

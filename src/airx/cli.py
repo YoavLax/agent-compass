@@ -21,6 +21,7 @@ import airx.rules  # noqa: F401  (registers built-in rules on import)
 from airx import airxfile, fs
 from airx.discovery import build_index
 from airx.model import Platform, Severity
+from airx.report.badge import to_badge
 from airx.report import to_html, to_json, to_markdown, to_sarif, to_terminal
 from airx.rules.registry import RULESET_VERSION, all_rules
 from airx.scoring import score
@@ -33,6 +34,7 @@ _GIT_URL_RE = re.compile(r"^(https?://|ssh://|git@)")
 # Matches a bare "owner/repo" GitHub shorthand (no scheme, no local path
 # separators beyond the single slash).
 _GITHUB_SHORTHAND_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_GITHUB_REPO_RE = re.compile(r"^(?:https://|git@)github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 
 
 def _resolve_repo_url(path_arg: str) -> str | None:
@@ -102,7 +104,8 @@ def main() -> None:
 
 @main.command()
 @click.argument("path_arg", metavar="PATH")
-@click.option("--format", "fmt", type=click.Choice(["terminal", "json", "md", "sarif"]), default="terminal")
+@click.option("--format", "fmt", type=click.Choice(["terminal", "json", "md", "sarif", "badge"]), default="terminal",
+              help="Report format; `badge` prints a Markdown score badge for your README.")
 @click.option("--fail-on", type=click.Choice(["error", "warning", "never"]), default=None,
               help="Severity gate (default: error, or the .airx.yml value).")
 @click.option("--min-score", type=float, default=None,
@@ -202,7 +205,11 @@ def analyze(
         )
 
         renderers = {"terminal": to_terminal, "json": to_json, "md": to_markdown, "sarif": to_sarif}
-        rendered = renderers[fmt](index, card)
+        if fmt == "badge":
+            github = _GITHUB_REPO_RE.match(repo_url or "")
+            rendered = to_badge(card, github.group(1) if github else None)
+        else:
+            rendered = renderers[fmt](index, card)
 
         if output is not None:
             output.write_text(rendered + "\n", encoding="utf-8")

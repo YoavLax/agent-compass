@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import type { AnalyzeRequest, ApiError, PlatformFilter, Report } from "../api";
 import { formatDelta, formatScore, shortSha } from "../format";
 import type { Theme } from "../theme";
+import BadgeCard from "./BadgeCard";
 import ErrorState from "./ErrorState";
 import ExportForAgentButton from "./ExportForAgentButton";
 import FindingsTable from "./FindingsTable";
@@ -222,6 +223,8 @@ export function ReportView({
         </p>
 
         <ExportForAgentButton report={report} />
+
+        <BadgeCard report={report} />
 
         <PillarTable pillars={report.pillars} />
         <TopFixes plan={report.remediation_plan} />

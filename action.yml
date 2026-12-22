@@ -39,7 +39,7 @@ inputs:
     required: false
     default: ''
   format:
-    description: 'Report format written to "output": terminal, json, md, sarif.'
+    description: 'Report format written to "output": terminal, json, md, sarif, badge.'
     required: false
     default: 'terminal'
   output:
