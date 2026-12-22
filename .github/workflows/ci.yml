@@ -175,21 +175,20 @@ jobs:
         env:
           APP_URL: https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io
         run: |
-          # A new revision only takes traffic once its readiness probe passes,
-          # so the first request(s) after `containerapp update` returns may
-          # still hit the outgoing revision briefly during the handoff.
+          # A new revision only takes traffic once its readiness probe passes.
+          # Until then the outgoing one keeps answering, healthily, so wait for
+          # the new version itself to be served.
+          expected=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
           for _ in $(seq 1 30); do
-            if curl -fsS --max-time 30 "$APP_URL/api/health" >/dev/null 2>&1; then
+            version=$(curl -fsS --max-time 30 "$APP_URL/api/version" 2>/dev/null || true)
+            if echo "$version" | grep -qF "\"$expected\""; then
               ok=1; break
             fi
             sleep 5
           done
+          echo "deployed: $version"
           if [ "$ok" != 1 ]; then
-            echo "::error::$APP_URL/api/health never answered after the update."
+            echo "::error::$APP_URL never served version $expected after the update."
             exit 1
           fi
           curl -fsS "$APP_URL/" | grep -qi agentcompass
-          version=$(curl -fsS "$APP_URL/api/version")
-          echo "deployed: $version"
-          # Guards against a release that silently served a stale image.
-          echo "$version" | grep -q "$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)"
