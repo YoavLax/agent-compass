@@ -9,11 +9,15 @@ carry path- or area-limited guidance instead of always-on context:
 Glob semantics (own translation, documented here per §4.4): an `applyTo`
 frontmatter value is either a single string (possibly comma-separated globs)
 or a YAML list of strings. Each glob is translated to a regular expression
-with exactly three wildcard forms:
+with these forms:
 
     ``**`` -> ``.*``      (matches anything, crossing ``/`` separators)
     ``*``  -> ``[^/]*``   (matches within a single path segment)
     ``?``  -> ``[^/]``    (matches one non-separator character)
+    ``{a,b}``             (matches any one of the alternatives; may nest)
+
+A comma inside braces belongs to the glob and does not separate two globs. An
+unbalanced brace is literal.
 
 Every other character is escaped literally, and the result is anchored to the
 full POSIX-normalized repo-relative path (``re.fullmatch``), so ``src`` does
@@ -54,16 +58,45 @@ def _scoped_file_count(index: ArtifactIndex) -> int:
     )
 
 
+def _split_top_level(text: str) -> list[str]:
+    """Split on commas that are not inside a `{a,b}` group."""
+    parts: list[str] = []
+    depth = start = 0
+    for i, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _closing_brace(pattern: str, start: int) -> int:
+    """Index of the `}` closing the `{` at `start`, or -1 when unbalanced."""
+    depth = 0
+    for i in range(start, len(pattern)):
+        if pattern[i] == "{":
+            depth += 1
+        elif pattern[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
 def _applyto_globs(frontmatter: Mapping[str, Any]) -> tuple[str, ...]:
     """Extract the `applyTo` globs from instructions-file frontmatter.
 
-    Accepts a string (split on commas) or a YAML list of strings; anything
-    else — including a missing key — yields no globs. Order is the
-    declaration order in the file, so results stay deterministic.
+    Accepts a string (split on commas outside braces) or a YAML list of
+    strings; anything else — including a missing key — yields no globs. Order
+    is the declaration order in the file, so results stay deterministic.
     """
     value = frontmatter.get("applyTo")
     if isinstance(value, str):
-        return tuple(g.strip() for g in value.split(",") if g.strip())
+        return tuple(g.strip() for g in _split_top_level(value) if g.strip())
     if isinstance(value, list):
         return tuple(g.strip() for g in value if isinstance(g, str) and g.strip())
     return ()
@@ -72,12 +105,18 @@ def _applyto_globs(frontmatter: Mapping[str, Any]) -> tuple[str, ...]:
 @functools.lru_cache(maxsize=None)
 def _glob_regex(pattern: str) -> re.Pattern[str]:
     """Compile one glob to an anchored regex (translation documented above)."""
+    return re.compile(_translate(pattern))
+
+
+def _translate(pattern: str, at_segment_start: bool = True) -> str:
     out: list[str] = []
     i = 0
     while i < len(pattern):
         ch = pattern[i]
         if ch == "*":
-            if pattern[i : i + 3] == "**/" and (i == 0 or pattern[i - 1] == "/"):
+            if pattern[i : i + 3] == "**/" and (
+                at_segment_start if i == 0 else pattern[i - 1] == "/"
+            ):
                 # A `**/` segment may match zero directories: '**/*.py' must
                 # match both 'x.py' and 'src/x.py', 'a/**/b' must match 'a/b'.
                 out.append("(?:.*/)?")
@@ -91,18 +130,23 @@ def _glob_regex(pattern: str) -> re.Pattern[str]:
         elif ch == "?":
             out.append("[^/]")
             i += 1
+        elif ch == "{" and (end := _closing_brace(pattern, i)) != -1:
+            starts_segment = at_segment_start if i == 0 else pattern[i - 1] == "/"
+            options = _split_top_level(pattern[i + 1 : end])
+            out.append("(?:" + "|".join(_translate(o, starts_segment) for o in options) + ")")
+            i = end + 1
         else:
             out.append(re.escape(ch))
             i += 1
-    return re.compile("".join(out))
+    return "".join(out)
 
 
 def _glob_match(pattern: str, path_str: str) -> bool:
     """True when `pattern` fully matches the POSIX-relative `path_str`.
 
     Wildcards: `**` crosses directory separators, `*` stays within one path
-    segment, `?` matches one non-separator character; the match is anchored
-    at both ends (`re.fullmatch`).
+    segment, `?` matches one non-separator character, `{a,b}` matches either
+    alternative; the match is anchored at both ends (`re.fullmatch`).
     """
     return _glob_regex(pattern).fullmatch(path_str) is not None
 
@@ -247,7 +291,9 @@ def check_applyto_matches(index: ArtifactIndex):
     for rel_path, globs in per_file:
         matched = 0
         for glob in globs:
-            if any(_glob_match(glob, p) for p in tree_paths):
+            # Files under an excluded directory (`build/`) are never listed, so
+            # finding none there is not evidence that the glob is dead.
+            if any(_glob_match(glob, p) for p in tree_paths) or not index.tree.lists(glob):
                 matched += 1
             else:
                 diags.append((rel_path, Diagnostic(

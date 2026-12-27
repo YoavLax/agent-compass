@@ -1,6 +1,6 @@
 [project]
 name = "agentcompass-cli"
-version = "1.4.0"
+version = "1.4.1"
 description = "Deterministic AI-readiness scorer for GitHub Copilot and Claude Code repository configuration."
 readme = "README.md"
 license = { text = "MIT" }
