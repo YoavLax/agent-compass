@@ -49,6 +49,12 @@ tests/                pytest suite; tests/fixtures/ holds synthetic repos
 docs/RULES.md         generated rule catalog (regenerate, don't hand-edit)
 ```
 
+## Area-specific instructions
+
+`.github/instructions/` holds the detailed conventions for the scoring rules,
+the web UI and the tests. The `CLAUDE.md` files in `src/airx/rules/`, `web/` and
+`tests/` import them, so edit the instructions file and not the import.
+
 ## Resources
 
 - **Run the full backend test suite**: `pytest -v` (or `python -m pytest -q`
@@ -59,7 +65,8 @@ docs/RULES.md         generated rule catalog (regenerate, don't hand-edit)
   `tsc --noEmit && vite build` — the schema-drift/typecheck gate) to avoid
   shipping a broken build; run this after any `web/src` change.
 - **Build a distributable Python package**: `python -m build`.
-- **Regenerate the rule catalog**: `airx rules --format md`.
+- **Regenerate the rule catalog**: `airx rules --format md > docs/RULES.md`,
+  because a stale catalog misstates what the score is based on.
 - **Verify against a live repo**: `docker compose up -d --build`, then
   `POST /api/analyze` (see `README.md` Quickstart), or `airx analyze <path>`
   against a local clone.
