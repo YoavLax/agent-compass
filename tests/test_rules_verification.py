@@ -5,7 +5,10 @@ allows it — one not-applicable (None) case. `verify.test-command.documented`,
 `verify.test-suite.exists`, `verify.ci.exists`, and `verify.hooks.present`
 are always applicable by spec, so they have no N/A case.
 """
+import json
 from pathlib import Path, PurePosixPath
+
+import pytest
 
 from airx import fs
 from airx.discovery import build_index
@@ -208,10 +211,22 @@ def test_hooks_present_via_github_hooks_file(tmp_path):
 
 
 def test_hooks_present_via_claude_settings(tmp_path):
-    index = _repo(tmp_path, {".claude/settings.json": '{"hooks": {"PostToolUse": []}}'})
+    index = _repo(tmp_path, {".claude/settings.json": _hook_settings("ruff check --fix")})
     sat, diags = verification.check_hooks_present(index)
     assert sat == 1.0
     assert diags == []
+
+
+def _hook_settings(command: str) -> str:
+    return json.dumps({"hooks": {"PostToolUse": [
+        {"matcher": "Edit", "hooks": [{"type": "command", "command": command}]},
+    ]}})
+
+
+@pytest.mark.parametrize("settings", ['{"hooks": {"PostToolUse": []}}', _hook_settings("echo ok")])
+def test_hooks_that_do_nothing_earn_nothing(tmp_path, settings):
+    index = _repo(tmp_path, {".claude/settings.json": settings})
+    assert verification.check_hooks_present(index)[0] == 0.0
 
 
 def test_hooks_absent(tmp_path):
@@ -342,3 +357,28 @@ def test_test_command_in_agents_md_is_recognised(tmp_path):
 
     result = next(e for e in card.evaluations if e.meta.id == "verify.test-command.documented")
     assert result.applicable and result.satisfaction == 1.0
+
+
+# --- project-specific command detection ---------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "hogli test <file>", "./scripts/run-tests.sh", "node scripts/jest src/a.test.ts",
+    "bun run test:unit", "UPDATE=1 cargo nextest run && ./x test", "npx hereby test  # all of them",
+])
+def test_wrapped_test_commands_are_recognised(command):
+    assert verification._runs_task(command.lower(), verification._TEST_VERBS)
+
+
+@pytest.mark.parametrize("command", [
+    "uv sync --group test", "npm install jest", "npx hereby validate  # also run the test suite",
+    "git add tests/", "cat test/helpers.py", "import test from 'ava'", "write test cases first",
+    "python tests/helpers/seed.py",
+])
+def test_lookalikes_are_not_test_commands(command):
+    assert not verification._runs_task(command.lower(), verification._TEST_VERBS)
+
+
+def test_colocated_tests_count_as_a_test_suite(tmp_path):
+    index = _repo(tmp_path, {"crates/core/tests/lexer.rs": "", "CLAUDE.md": "# Repo\n"})
+    assert verification.check_test_suite_exists(index)[0] == 1.0

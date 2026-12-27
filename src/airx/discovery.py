@@ -75,6 +75,7 @@ class ArtifactIndex:
     claude_settings_local_paths: tuple[PurePosixPath, ...] = ()
     claude_local_md_paths: tuple[PurePosixPath, ...] = ()
     agents_md_nested: tuple[PurePosixPath, ...] = ()
+    claude_md_nested: tuple[Artifact, ...] = ()
     gemini_md: ParsedDocument | None = None
     gemini_md_path: PurePosixPath | None = None
     setup_steps: Artifact | None = None
@@ -244,6 +245,7 @@ def build_index(tree: RepoTree) -> ArtifactIndex:
             a.rel_path for a in by_kind[ArtifactKind.CLAUDE_LOCAL_MD]
         ),
         agents_md_nested=agents_md_nested,
+        claude_md_nested=tuple(by_kind[ArtifactKind.CLAUDE_MD_NESTED]),
         agents_md=agents_md,
         commands=tuple(by_kind[ArtifactKind.COMMAND]),
         gemini_md=gemini_md,

@@ -200,3 +200,30 @@ def referenced_markdown(text: str, from_rel: PurePosixPath) -> tuple[PurePosixPa
             continue
         targets.add(target)
     return tuple(PurePosixPath(t) for t in sorted(targets))
+
+
+#: An `@path` import, including targets that start with a dot. An `@` inside a
+#: word (`user@example.com`) does not match.
+IMPORT_RE = re.compile(r"(?m)(?:^|\s)@([A-Za-z0-9_./-]+)")
+
+#: Entry points whose tools expand `@path` imports into context.
+_IMPORTING_FILES = frozenset({"CLAUDE.md", "GEMINI.md"})
+
+
+def import_tokens(text: str) -> tuple[str, ...]:
+    """The `@path` tokens in `text` outside code, as written, minus a trailing
+    dot, which is sentence punctuation ("See @AGENTS.md.")."""
+    return tuple(t.rstrip(".") for t in IMPORT_RE.findall(strip_code(text)))
+
+
+def imported_markdown(text: str, from_rel: PurePosixPath) -> tuple[PurePosixPath, ...]:
+    """Repo-relative `.md` targets of the `@path` imports in `from_rel`'s text,
+    sorted. Empty for files whose tools do not expand imports."""
+    if from_rel.name not in _IMPORTING_FILES:
+        return ()
+    targets: set[str] = set()
+    for token in import_tokens(text):
+        target = posixpath.normpath(posixpath.join(from_rel.parent.as_posix(), token))
+        if token.endswith(".md") and not target.startswith(("..", "/")):
+            targets.add(target)
+    return tuple(PurePosixPath(t) for t in sorted(targets))

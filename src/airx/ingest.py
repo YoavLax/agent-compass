@@ -30,7 +30,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from airx.fs import DEFAULT_EXCLUDED_DIRS, DEFAULT_MAX_FILES, RepoTree
-from airx.markdown import referenced_markdown
+from airx.markdown import imported_markdown, referenced_markdown
 from airx.patterns import classify
 
 API_HOST = "https://api.github.com"
@@ -409,8 +409,8 @@ def _referenced_docs(
     fetched: tuple[PurePosixPath, ...],
     candidates: set[PurePosixPath],
 ) -> tuple[PurePosixPath, ...]:
-    """Markdown docs linked from the already-materialized Markdown artifacts,
-    restricted to paths present in the listing.
+    """Markdown docs linked from, or `@`-imported by, the already-materialized
+    Markdown artifacts, restricted to paths present in the listing.
 
     Sorted, and a pure function of the materialized bytes, so the fetch set
     stays deterministic (D1).
@@ -423,7 +423,8 @@ def _referenced_docs(
             text = (workdir / str(rel)).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):
             continue
-        found.update(t for t in referenced_markdown(text, rel) if t in candidates)
+        targets = referenced_markdown(text, rel) + imported_markdown(text, rel)
+        found.update(t for t in targets if t in candidates)
     return tuple(sorted(found, key=lambda p: p.as_posix()))
 
 
@@ -491,11 +492,15 @@ def fetch_snapshot(
 
     listed: list[PurePosixPath] = []
     sizes: dict[PurePosixPath, int] = {}
+    links: set[PurePosixPath] = set()
     for entry in tree_data.get("tree", []):
-        if entry.get("type") != "blob" or entry.get("mode") == _GIT_SYMLINK_MODE:
+        if entry.get("type") != "blob":
             continue
         rel = _safe_rel_path(str(entry.get("path", "")))
         if rel is None:
+            continue
+        if entry.get("mode") == _GIT_SYMLINK_MODE:
+            links.add(rel)
             continue
         listed.append(rel)
         size = entry.get("size")
@@ -582,7 +587,8 @@ def fetch_snapshot(
 
     # Second pass: the companion Markdown docs linked from the instruction files
     # just fetched. `quality.references.pointers-not-snippets` reads those docs'
-    # bytes, so they must exist in the snapshot — otherwise the same commit
+    # bytes, and `quality.entrypoint.substance` reads an entry point's imports,
+    # so they must exist in the snapshot — otherwise the same commit
     # scores differently in the web app than on the CLI (D3 web/CLI parity).
     # One hop only: the rule never follows a reference of a reference.
     referenced: list[PurePosixPath] = []
@@ -607,6 +613,7 @@ def fetch_snapshot(
         root=workdir,
         files=tuple(listed),
         materialized=frozenset(selected) | frozenset(referenced),
+        links=frozenset(links),
     )
     stats = SnapshotStats(
         listed_files=len(listed), fetched_files=len(selected) + len(referenced),

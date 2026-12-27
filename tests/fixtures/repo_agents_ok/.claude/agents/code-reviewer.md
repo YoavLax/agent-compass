@@ -9,3 +9,4 @@ tools: Read, Grep, Glob
 
 Review the changed files against the project style guide and report
 findings ordered by severity, citing file and line for each issue.
+Skip generated files, and say so when a change has no test.

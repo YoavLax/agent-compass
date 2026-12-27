@@ -682,7 +682,8 @@ Plus a **parity delta**: `abs(copilot − claude)`. A delta > 20 raises
 | 0–34 | F | Not agent-ready |
 
 Any `severity=error` finding caps the overall grade at **C**, regardless of arithmetic — a skill that
-silently fails to load makes the config worse than not having it.
+silently fails to load makes the config worse than not having it. Since ruleset 0.8.0, an error in the
+scoping, skills or agents pillar that at least 95% of the checked files pass caps at **B** instead.
 
 ### 6.7 Waivers
 
@@ -1183,7 +1184,8 @@ summary, `docs/rules/` pages, README with screenshots.
    below was considered and rejected for v1 in favor of the simpler, more conservative blanket
    rule; it remains an option to relax later if the blanket cap proves too harsh in practice:
    cap only on errors that cause *silent load failure* (dirname mismatch, missing `applyTo`,
-   invalid charset), which is the truly dangerous class.
+   invalid charset), which is the truly dangerous class. Relaxed in ruleset 0.8.0 along another
+   axis: errors confined to a few files out of many (`config.ISOLATED_ERROR_PILLARS`) cap at B.
 5. **Nested/monorepo aggregation** — mean across packages, min, or weighted by package size?
 6. **Do we score `.github/workflows` agentic workflows** (GitHub Agentic Workflows) as a Pillar 6
    signal in v1, or defer?

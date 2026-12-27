@@ -3,8 +3,8 @@
 Corresponds to plan-v2-fable.md §4.4. "Scoped files" are the artifacts that
 carry path- or area-limited guidance instead of always-on context:
 `.github/instructions/**/*.instructions.md`, `.claude/rules/**/*.md`, and any
-`AGENTS.md` below the repository root (`index.instructions`,
-`index.claude_rules`, `index.agents_md_nested`).
+`AGENTS.md` or `CLAUDE.md` below the repository root (`index.instructions`,
+`index.claude_rules`, `index.agents_md_nested`, `index.claude_md_nested`).
 
 Glob semantics (own translation, documented here per §4.4): an `applyTo`
 frontmatter value is either a single string (possibly comma-separated globs)
@@ -28,8 +28,11 @@ from typing import Any, Mapping
 
 from airx import config
 from airx.discovery import ArtifactIndex
-from airx.model import Applicability, Diagnostic, Pillar, Platform, RuleSource, Severity
+from airx.model import (
+    Applicability, ArtifactKind, Diagnostic, Pillar, Platform, RuleSource, Severity,
+)
 from airx.rules.registry import RuleScope, rule
+from airx.substance import presence_credit
 
 _DOC_URL_INSTRUCTIONS = "https://code.visualstudio.com/docs/copilot/customization/custom-instructions"
 _DOC_URL_MEMORY = "https://code.claude.com/docs/en/memory#write-effective-instructions"
@@ -38,13 +41,17 @@ _DOC_URL_MEMORY = "https://code.claude.com/docs/en/memory#write-effective-instru
 _UNIVERSAL_GLOB = "**"
 
 _SCOPED_HINT = (
-    ".github/instructions/*.instructions.md, .claude/rules/*.md, or a nested AGENTS.md"
+    ".github/instructions/*.instructions.md, .claude/rules/*.md, or a nested AGENTS.md "
+    "or CLAUDE.md"
 )
 
 
 def _scoped_file_count(index: ArtifactIndex) -> int:
     """Number of path-scoped instruction artifacts (plan-v2-fable.md §4.4)."""
-    return len(index.instructions) + len(index.claude_rules) + len(index.agents_md_nested)
+    return (
+        len(index.instructions) + len(index.claude_rules)
+        + len(index.agents_md_nested) + len(index.claude_md_nested)
+    )
 
 
 def _applyto_globs(frontmatter: Mapping[str, Any]) -> tuple[str, ...]:
@@ -105,21 +112,33 @@ def _glob_match(pattern: str, path_str: str) -> bool:
     applicability=Applicability.PRESENCE, weight=8, severity=Severity.WARNING,
     source=RuleSource.ADVISORY, doc_url=_DOC_URL_INSTRUCTIONS,
     summary="At least one path-scoped instruction file exists "
-            "(*.instructions.md, .claude/rules/*.md, or a nested AGENTS.md).",
+            "(*.instructions.md, .claude/rules/*.md, or a nested AGENTS.md or CLAUDE.md).",
     why="Path-scoped instructions keep guidance next to the code it governs instead of "
         "bloating the always-on entry point.",
     fix="Add a .github/instructions/<area>.instructions.md, a .claude/rules/<topic>.md, "
-        "or an AGENTS.md inside a subsystem directory.",
+        "or an AGENTS.md or CLAUDE.md inside a subsystem directory.",
     fix_by_platform=(
         (Platform.COPILOT, "Add a .github/instructions/<area>.instructions.md or an AGENTS.md "
                             "inside a subsystem directory."),
-        (Platform.CLAUDE, "Add a .claude/rules/<topic>.md or an AGENTS.md inside a subsystem directory."),
+        (Platform.CLAUDE, "Add a .claude/rules/<topic>.md or a CLAUDE.md inside a subsystem directory."),
     ),
     effort="additive",
 )
 def check_scoped_files_present(index: ArtifactIndex):
-    if _scoped_file_count(index) >= 1:
-        return 1.0, []
+    nested = tuple(
+        a for a in index.artifacts
+        if a.kind == ArtifactKind.AGENTS_MD and a.rel_path in index.agents_md_nested
+    )
+    scoped = index.instructions + index.claude_rules + nested + index.claude_md_nested
+    if scoped:
+        credit, fullest, words = presence_credit(scoped, index.tree)
+        if credit >= 1.0:
+            return 1.0, []
+        return credit, [(fullest.rel_path, Diagnostic(
+            rule_id="scoping.scoped-files.present", severity=Severity.WARNING,
+            message=f"The fullest scoped file has only {words} word(s) of instructions; "
+                    f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="scoping.scoped-files.present", severity=Severity.WARNING,
         message=f"No path-scoped instruction files found ({_SCOPED_HINT}).",

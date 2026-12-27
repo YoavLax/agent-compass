@@ -22,8 +22,11 @@ from pathlib import Path, PurePosixPath
 from airx import config
 from airx import markdown as md
 from airx.discovery import ArtifactIndex
-from airx.model import Applicability, Diagnostic, ParsedDocument, Pillar, RuleSource, Severity
+from airx.model import (
+    Applicability, ArtifactKind, Diagnostic, ParsedDocument, Pillar, RuleSource, Severity,
+)
 from airx.rules.registry import RuleScope, rule
+from airx.substance import word_count
 
 # --- module-level compiled constants (determinism contract §0) ----------------
 
@@ -61,6 +64,10 @@ _STALE_RES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (marker, re.compile(_boundary_wrap(marker), re.IGNORECASE))
     for marker in config.STALE_MARKERS
 )
+
+_ENTRYPOINT_KINDS = frozenset({
+    ArtifactKind.ENTRYPOINT_COPILOT, ArtifactKind.ENTRYPOINT_CLAUDE, ArtifactKind.ENTRYPOINT_GEMINI,
+})
 
 # Relative Markdown links only — http(s)/mailto URLs, absolute paths and pure
 # `#anchor` links never match. Imported from airx.markdown rather than
@@ -591,3 +598,61 @@ def check_references_pointers_not_snippets(index: ArtifactIndex):
     if not sats:
         return None
     return sum(sats) / len(sats), diags
+
+
+# =============================================================================
+# quality.entrypoint.substance (v0.8.0)
+# =============================================================================
+
+def _entrypoint_words(index: ArtifactIndex, rel: PurePosixPath, doc: ParsedDocument) -> int | None:
+    """Words in an entry point plus the Markdown files it `@`-imports, one level
+    deep; None when an import exists but cannot be read from this snapshot."""
+    words = word_count(md.IMPORT_RE.sub(" ", doc.body))
+    for target in md.imported_markdown(doc.body, rel):
+        if index.tree is None or not index.tree.resolves(target.as_posix()):
+            continue  # a missing import is `foundation.imports.resolve`'s finding
+        if index.tree.via_link(target.as_posix()) or not index.tree.has_content(target):
+            return None
+        try:
+            words += word_count((index.root / str(target)).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError):
+            return None
+    return words
+
+
+@rule(
+    id="quality.entrypoint.substance", pillar=Pillar.QUALITY, scope=RuleScope.REPO,
+    applicability=Applicability.PRESENCE, weight=5, severity=Severity.WARNING,
+    source=RuleSource.ADVISORY,
+    # GitHub's guide lists what an entry point should cover: an overview, the
+    # tech stack, coding guidelines, project structure and resources. Five
+    # headings over one line each satisfied every other rule in this pillar.
+    doc_url=_DOC_URL_WRITING,
+    summary=f"The fullest entry point, imports included, has at least "
+            f"{config.ENTRYPOINT_MIN_WORDS} words; proportional credit below that.",
+    why="Every other quality check is about how an entry point is written, and a few well-formed "
+        "sentences pass them all without telling an agent anything about the repository.",
+    fix="Write down what an agent cannot infer from the code: how the pieces fit together, "
+        "conventions a reviewer would enforce, and the mistakes people keep making.",
+    effort="authoring",
+)
+def check_entrypoint_substance(index: ArtifactIndex):
+    entries = tuple(zip(index.entrypoint_paths(), index.entrypoint_docs()))
+    if not entries:
+        return None  # N/A: foundation.entrypoint.present covers the gap
+    counts = [(rel, _entrypoint_words(index, rel, doc)) for rel, doc in entries]
+    rel, words = max(((r, w) for r, w in counts if w is not None),
+                     key=lambda item: item[1], default=(None, 0))
+    if words >= config.ENTRYPOINT_MIN_WORDS:
+        return 1.0, []
+    unread = any(
+        a.doc is None and (a.kind in _ENTRYPOINT_KINDS or a.rel_path == PurePosixPath("AGENTS.md"))
+        for a in index.artifacts
+    )
+    if unread or any(w is None for _, w in counts):
+        return None  # a fuller entry point may be among the files not read
+    return words / config.ENTRYPOINT_MIN_WORDS, [(rel, Diagnostic(
+        rule_id="quality.entrypoint.substance", severity=Severity.WARNING,
+        message=f"The fullest entry point has {words} words of instructions "
+                f"(full credit from {config.ENTRYPOINT_MIN_WORDS}).",
+    ))]

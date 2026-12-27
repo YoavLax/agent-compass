@@ -103,10 +103,38 @@ GRADE_BANDS: tuple[tuple[float, str], ...] = (
 # plan.md section 6.6. Must stay sorted descending by threshold.
 
 ERROR_CAPS_GRADE_AT: str = "C"
-"""plan.md section 14, open question 4 — resolved: ANY unwaived error-severity
-finding caps the overall grade at C, regardless of the arithmetic score. A
-repository with a silently-broken skill or a malformed config file is not
-"agent-ready" no matter how good the rest of its setup looks."""
+"""plan.md section 14, open question 4: an unwaived error-severity finding caps
+the overall grade at C, regardless of the arithmetic score. A repository with a
+silently-broken skill or a malformed config file is not "agent-ready" no matter
+how good the rest of its setup looks."""
+
+ISOLATED_ERROR_CAPS_GRADE_AT: str = "B"
+ISOLATED_ERROR_MIN_SATISFACTION: float = 0.95
+ISOLATED_ERROR_PILLARS: frozenset[str] = frozenset({"scoping", "skills", "agents"})
+"""The exception for large repositories. One broken link in one of 150 skills
+is a defect, but it does not say the same thing about a repository as its only
+skill being broken. In the pillars that average over many files, an error rule
+at least 95% satisfied caps at B instead of C. An A always needs zero errors.
+Errors anywhere else, committed credentials included, still cap at C however
+few there are."""
+
+EMPTY_CATEGORY_PILLARS: frozenset[str] = frozenset({"quality", "scoping", "skills", "agents"})
+"""Pillars whose quality score is multiplied by their presence score. Their
+quality rules judge only the files that exist, so without this a repository
+with no agents and no prompts but one valid command collected the full 60%
+quality share of the agents pillar."""
+
+ARTIFACT_MIN_WORDS: int = 25
+"""Words the fullest skill, agent, prompt, command or scoped file needs for full
+presence credit (proportional below). Measured over 30 public repositories: no
+custom agent or command was shorter. The few real files below it are one-command
+skills ("Run `pnpm fmt`") in repositories that hold longer ones too."""
+
+ENTRYPOINT_MIN_WORDS: int = 250
+"""Words the fullest entry point needs for full `quality.entrypoint.substance`
+credit, about the 30 lines where `ENTRYPOINT_IDEAL_LINES` begins. In the same
+repositories nearly every main entry point had 320 or more. More words earn
+nothing, and `foundation.entrypoint.length` penalises too many."""
 
 MATURITY_LEVELS: dict[str, tuple[int, str]] = {
     "A": (5, "Autonomous"),

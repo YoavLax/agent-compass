@@ -242,7 +242,7 @@ def test_badge_truncates_the_score_and_links_to_the_project_for_local_paths():
     result = _run("analyze", str(FIXTURES / "repo_good_skill"), "--format", "badge")
     assert result.exit_code == 0, result.output
     assert result.output.strip() == (
-        "[![AI-Ready: A](https://img.shields.io/badge/AI--Ready-A%2095%2F100-brightgreen)]"
+        "[![AI-Ready: B](https://img.shields.io/badge/AI--Ready-B%2083%2F100-green)]"
         "(https://github.com/YoavLax/agent-compass)"
     )
 

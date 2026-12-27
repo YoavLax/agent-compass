@@ -8,6 +8,41 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-27
+
+### Changed
+- Ruleset `0.8.0` (D7): **scores change for most repositories, mostly down.**
+  A repository of near-empty files, one of every kind, used to score 98 and an
+  A. It now scores 52 and an E.
+- Skills, agents, prompts, commands and scoped files need 25 words of
+  instructions for full presence credit, and earn a proportional share below
+  that. A short file that links to a real document is not a stub.
+- MCP servers, hooks and `copilot-setup-steps` that do nothing (`true`,
+  `echo hi`, an empty list) earn no credit.
+- In the quality, scoping, skills and agents pillars, the quality score is
+  multiplied by the presence score. A repository with no scoped files used to
+  collect 60% of the scoping pillar.
+- An error in the scoping, skills or agents pillar that at least 95% of the
+  checked files pass now caps the grade at B. All other errors still cap at C.
+
+### Added
+- `quality.entrypoint.substance`: the fullest entry point, imports included,
+  should have at least 250 words.
+- A nested `CLAUDE.md` counts as scoped guidance, as a nested `AGENTS.md` did.
+
+### Fixed
+- `skills.references.resolve` no longer reports a file that is reached through
+  a symlink, rendered from a committed template (`.j2`, `.tmpl`, `.template`,
+  `.hbs`), or written as a path from the repository root.
+- Imports of a symlink are no longer reported as missing.
+- Test and build commands run through a project's own tool, such as
+  `hogli test` or `node scripts/jest`, are recognised, as are fenced commands
+  inside a list. Installing a test dependency no longer counts as testing.
+- `clippy`, `biome`, `oxlint`, `oxfmt`, `pre-commit` and `prek` are recognised
+  as lint commands.
+- Tests kept beside the code, and Cargo's per-crate `tests/`, count as a test
+  suite.
+
 ## [1.3.0] — 2026-12-27
 
 ### Changed

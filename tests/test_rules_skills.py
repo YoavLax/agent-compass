@@ -353,3 +353,30 @@ def test_unknown_fields_reports_extension_keys_without_scoring_them(tmp_path):
     assert diags[0].severity == Severity.INFO
     for field in ("mytool-model", "mytool-effort", "stage"):
         assert f"'{field}'" in diags[0].message
+
+
+def _references(tmp_path: Path, body: str):
+    doc = _doc(tmp_path, "skills/demo", "name: demo\ndescription: d", body)
+    return rules.check_references_resolve(doc, _index(tmp_path))[1]
+
+
+def test_reference_to_a_symlink_is_not_missing(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real/guide.md").write_text("x")
+    (tmp_path / "skills/demo").mkdir(parents=True)
+    (tmp_path / "skills/demo/docs").symlink_to(tmp_path / "real")
+    assert _references(tmp_path, "See [the guide](docs/guide.md).\n") == []
+
+
+def test_reference_rendered_from_a_committed_template_is_not_missing(tmp_path):
+    (tmp_path / "skills/demo").mkdir(parents=True)
+    (tmp_path / "skills/demo/config.md.j2").write_text("x")
+    assert _references(tmp_path, "See [config](config.md) and [gone](gone.md).\n") != []
+    assert _references(tmp_path, "See [config](config.md).\n") == []
+
+
+def test_reference_written_from_the_repository_root_is_not_missing(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/guide.md").write_text("x")
+    assert _references(tmp_path, "See [guide](docs/guide.md).\n") == []
+    assert len(_references(tmp_path, "See [guide](../docs/guide.md).\n")) == 1

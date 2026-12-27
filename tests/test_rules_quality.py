@@ -471,3 +471,31 @@ def test_pointers_not_snippets_flags_oversized_code_block(tmp_path):
 def test_pointers_not_snippets_not_applicable_without_markdown_references(tmp_path):
     index = _entry(tmp_path, "# G\n\nNo links here.\n")
     assert quality.check_references_pointers_not_snippets(index) is None
+
+
+# --- quality.entrypoint.substance ----------------------------------------------
+
+def test_entrypoint_substance_is_proportional_below_the_floor(tmp_path):
+    sat, diags = quality.check_entrypoint_substance(_entry(tmp_path, "# Repo\n\n" + "word " * 50))
+    assert sat == 50 / 250
+    assert "50 words" in diags[0][1].message
+
+
+def test_entrypoint_substance_counts_imported_files(tmp_path):
+    _write(tmp_path, "docs/rules.md", "word " * 250)
+    assert quality.check_entrypoint_substance(_entry(tmp_path, "@docs/rules.md\n")) == (1.0, [])
+
+
+def test_entrypoint_substance_uses_the_fullest_entry_point(tmp_path):
+    _write(tmp_path, "AGENTS.md", "word " * 250)
+    assert quality.check_entrypoint_substance(_entry(tmp_path, "Short.\n")) == (1.0, [])
+
+
+def test_entrypoint_substance_is_not_applicable_without_an_entry_point(tmp_path):
+    assert quality.check_entrypoint_substance(_index(tmp_path)) is None
+
+
+def test_entrypoint_substance_does_not_judge_an_import_it_cannot_read(tmp_path):
+    _write(tmp_path, "real.md", "word " * 250)
+    (tmp_path / "linked.md").symlink_to(tmp_path / "real.md")
+    assert quality.check_entrypoint_substance(_entry(tmp_path, "@linked.md\n")) is None

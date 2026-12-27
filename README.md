@@ -7,7 +7,7 @@ model calls.**
 [![CI](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml/badge.svg)](https://github.com/YoavLax/agent-compass/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
-[![AI-Ready: A](https://img.shields.io/badge/AI--Ready-A%2091%2F100-brightgreen)](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/?repo=YoavLax/agent-compass)
+[![AI-Ready: B](https://img.shields.io/badge/AI--Ready-B%2084%2F100-green)](https://agentcompass.ashymeadow-b5411f47.eastus.azurecontainerapps.io/?repo=YoavLax/agent-compass)
 
 ## Try it
 
@@ -46,8 +46,8 @@ score changes.
 To host the web UI yourself, run `docker compose up` — see
 [Quickstart](#quickstart) below.
 
-> **Status: v1.3.0 "AgentCompass."** All eight scoring pillars are
-> live with a catalog of 104 rules, platform sub-scores, waivers,
+> **Status: v1.4.0 "AgentCompass."** All eight scoring pillars are
+> live with a catalog of 106 rules, platform sub-scores, waivers,
 > terminal/JSON/Markdown/SARIF reports, and a clone-free web UI. The original
 > design document is [`plan.md`](docs/plan.md); the v0.2.0 refactor plan is
 > [`plan-v2-fable.md`](docs/plan-v2-fable.md) and the web-app plan is
@@ -85,7 +85,7 @@ Copilot and Claude Code. Scoring is static, with no model calls.
 
 ## What it checks
 
-Eight pillars, 104 rules ([full catalog](docs/RULES.md)):
+Eight pillars, 106 rules ([full catalog](docs/RULES.md)):
 
 | Pillar | Weight | What it covers |
 |---|---|---|
@@ -300,15 +300,29 @@ files under `__fixtures__/`, `testdata/`, or a `fixtures/` directory inside
 
 Each pillar splits into a **presence** score (does the relevant artifact
 exist at all?) and a **quality** score (how good is it?), combined as
-`0.4 × presence + 0.6 × quality`. This makes the score resistant to gaming in
-both directions: deleting every skill scores *worse* than having one flawed
-skill, and duplicating a mediocre skill doesn't inflate the score (it's an
-average, not a sum). Rules that don't apply are removed from both numerator
+`0.4 × presence + 0.6 × quality`. Deleting every skill scores *worse* than
+having one flawed skill, and duplicating a mediocre skill doesn't inflate the
+score (it's an average, not a sum).
+
+**A file has to say something to count as present.** A skill, agent, prompt,
+command or scoped file with fewer than 25 words of instructions earns partial
+credit, and so does an entry point under 250 words, counting what it imports.
+MCP servers, hooks and setup steps that do nothing earn nothing. In the
+instruction, scoping, skills and agents pillars, quality is also multiplied by
+presence, so a pillar with nothing in it scores zero.
+
+**What the score cannot tell you:** whether the instructions are true or
+useful. A static check can see that a repository has specific, consistent,
+loadable instructions. It cannot see whether they help an agent, and someone
+who writes enough plausible text can still raise the score.
+ Rules that don't apply are removed from both numerator
 and denominator; a pillar with nothing applicable at all is excluded from the
 weighted overall rather than scoring a vacuous 100%.
 
 **Any error-severity finding caps the overall grade at C**, regardless of the
-arithmetic score — and error severity is reserved for objective,
+arithmetic score. The one exception is an error in the scoping, skills or
+agents pillar that at least 95% of the files checked pass, such as one broken
+link among 150 skills: that caps the grade at B. Error severity is reserved for objective,
 spec-verifiable failures (a skill that silently fails to load, a committed
 credential), never for style heuristics. The cap never *upgrades* an
 already-worse grade.
