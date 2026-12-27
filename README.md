@@ -46,7 +46,7 @@ score changes.
 To host the web UI yourself, run `docker compose up` — see
 [Quickstart](#quickstart) below.
 
-> **Status: v1.4.0 "AgentCompass."** All eight scoring pillars are
+> **Status: v1.4.1 "AgentCompass."** All eight scoring pillars are
 > live with a catalog of 106 rules, platform sub-scores, waivers,
 > terminal/JSON/Markdown/SARIF reports, and a clone-free web UI. The original
 > design document is [`plan.md`](docs/plan.md); the v0.2.0 refactor plan is

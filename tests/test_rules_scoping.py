@@ -203,6 +203,32 @@ def test_applyto_matches_comma_separated_partial(tmp_path):
     assert "**/*.rs" in diags[0][1].message
 
 
+def test_glob_match_brace_alternatives():
+    assert scoping._glob_match("**/*.{ts,tsx}", "web/src/app.tsx")
+    assert not scoping._glob_match("**/*.{ts,tsx}", "web/src/app.js")
+    assert scoping._glob_match("{src,test}/**/*.ts", "test/a/b.ts")
+    assert scoping._glob_match("{**/*.md,docs/{a,b}.txt}", "README.md")
+    assert scoping._glob_match("{**/*.md,docs/{a,b}.txt}", "docs/b.txt")
+    assert scoping._glob_match("odd{name.ts", "odd{name.ts")  # unbalanced: literal
+
+
+def test_applyto_matches_does_not_split_inside_braces(tmp_path):
+    _write(tmp_path, ".github/instructions/ts.instructions.md",
+           _instructions('applyTo: "**/*.{ts,tsx}, lib/*.{rb,erb}"'))
+    _write(tmp_path, "src/app.ts", "x")
+    sat, diags = scoping.check_applyto_matches(_index(tmp_path))
+    assert sat == 0.5
+    assert [d.message for _rel, d in diags] == [
+        "applyTo glob 'lib/*.{rb,erb}' matches no file in the repository tree."]
+
+
+def test_applyto_matches_does_not_judge_unscanned_directories(tmp_path):
+    _write(tmp_path, ".github/instructions/b.instructions.md",
+           _instructions('applyTo: "build/next/**"'))
+    _write(tmp_path, "build/next/index.ts", "x")
+    assert scoping.check_applyto_matches(_index(tmp_path)) == (1.0, [])
+
+
 def test_applyto_matches_yaml_list(tmp_path):
     _write(tmp_path, ".github/instructions/list.instructions.md",
            _instructions('applyTo:\n  - "**/*.py"\n  - "src/**"'))

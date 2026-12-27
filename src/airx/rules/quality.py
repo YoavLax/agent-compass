@@ -6,10 +6,12 @@ All eight rules operate on the entry-point documents
 (`index.instructions`). Multi-file rules aggregate by mean and
 attach per-file diagnostics as `(rel_path, Diagnostic)` tuples.
 
-A *directive* is a bulleted line (`^\\s*[-*]\\s+\\S`) with more than 10
-visible (non-whitespace) characters, extracted from the body text after
-fenced code blocks are stripped. Directive-based rules are not applicable
-below `config.MIN_DIRECTIVES_FOR_QUALITY` directives per file
+A *directive* is a bullet (`^\\s*[-*]\\s+\\S`) with more than 10 visible
+(non-whitespace) characters, extracted from the body text after fenced code
+blocks are stripped. A bullet hard-wrapped over several lines is one directive,
+so where a line happens to break never changes the score. Directive-based
+rules are not applicable below `config.MIN_DIRECTIVES_FOR_QUALITY` directives
+per file
 (`config.MIN_DIRECTIVES_FOR_EMPHASIS` for the emphasis rule).
 """
 from __future__ import annotations
@@ -31,6 +33,12 @@ from airx.substance import word_count
 # --- module-level compiled constants (determinism contract §0) ----------------
 
 _DIRECTIVE_LINE_RE = re.compile(r"^\s*[-*]\s+\S")
+# A line that ends the bullet's paragraph instead of continuing it: blank, a new
+# list item, heading, blockquote, table row, HTML, or a thematic break. Any other
+# line, indented or not, continues it (CommonMark "paragraph continuation text").
+_BULLET_END_RE = re.compile(
+    r"^\s*(?:$|[-*+]\s|\d{1,9}[.)]\s|#{1,6}(?:\s|$)|>|\||<|(?:[-*_=]\s*){3,}$)"
+)
 _FENCE_LINE_RE = re.compile(r"^\s*(?:```|~~~)")
 _MIN_DIRECTIVE_VISIBLE_CHARS = 10
 
@@ -94,7 +102,7 @@ _DOC_URL_WRITING = (
 @dataclass(frozen=True)
 class _Directive:
     line: int  # 1-based line number in the raw file
-    text: str  # full line text
+    text: str  # full bullet text, wrapped lines joined with a space
 
 
 def _strip_fences(body: str) -> tuple[list[str], int]:
@@ -128,9 +136,15 @@ def _directives(doc: ParsedDocument) -> list[_Directive]:
     for i, line in enumerate(stripped):
         if not _DIRECTIVE_LINE_RE.match(line):
             continue
-        visible = sum(1 for c in line if not c.isspace())
+        parts = [line.rstrip()]
+        for following in stripped[i + 1:]:
+            if _BULLET_END_RE.match(following):
+                break
+            parts.append(following.strip())
+        text = " ".join(parts)
+        visible = sum(1 for c in text if not c.isspace())
         if visible > _MIN_DIRECTIVE_VISIBLE_CHARS:
-            found.append(_Directive(line=offset + i + 1, text=line))
+            found.append(_Directive(line=offset + i + 1, text=text))
     return found
 
 

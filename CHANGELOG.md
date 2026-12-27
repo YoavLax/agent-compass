@@ -8,6 +8,22 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-27
+
+### Changed
+- Ruleset `0.8.1` (D7): **scores move slightly, in both directions.** Across 26
+  public repositories the largest change is 0.4 points.
+
+### Fixed
+- `scoping.applyto.matches` understands braces. `**/*.{ts,tsx}` used to be
+  split at the comma and reported as two globs that match nothing.
+- `scoping.applyto.matches` no longer reports a glob that points into a folder
+  the scanner skips, such as `build/`.
+- A bullet wrapped over several lines is read as one directive. Rules in the
+  quality pillar used to see only its first line, so they missed a reason or a
+  file name on the next line. They also missed bullets over 200 characters,
+  which `quality.directive.atomicity` now reports.
+
 ## [1.4.0] — 2026-12-27
 
 ### Changed

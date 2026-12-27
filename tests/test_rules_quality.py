@@ -134,6 +134,33 @@ def test_rationale_zero_without_rationale_markers(tmp_path):
     assert rel == PurePosixPath("CLAUDE.md")
 
 
+def test_directives_score_the_same_however_they_are_wrapped(tmp_path):
+    flat = (
+        "- Keep every handler small and focused because reviews get slow, see `docs/a.md`\n"
+        "- " + "Explain the reasoning at length " * 12 + "\n"
+        "- Name things in a sensible way and write clean code\n"
+    )
+    wrapped = flat.replace(" because", "\n  because").replace(
+        "length Explain", "length\nExplain").replace("write clean", "write\n  clean")
+    rules = (quality.check_specificity_index, quality.check_rationale_present,
+             quality.check_no_obvious_rules, quality.check_directive_atomicity)
+    before, after = (
+        _entry(tmp_path / name, text) for name, text in (("flat", flat), ("wrapped", wrapped)))
+    assert [r(after)[0] for r in rules] == [r(before)[0] for r in rules]
+    assert quality.check_directive_atomicity(after)[0] < 1.0
+
+
+def test_text_after_a_bullet_is_not_part_of_it(tmp_path):
+    # Each "because" sits in a separate block, so no bullet explains itself.
+    index = _entry(tmp_path, (
+        "- Keep the code readable and clear\n\nbecause of a paragraph\n\n"
+        "- Prefer short functions here\n## because of a heading\n"
+        "- Avoid overly clever solutions\n1. because of a numbered item\n"
+        "- Name things in a sensible way\n```\nbecause of code\n```\n"
+    ))
+    assert quality.check_rationale_present(index)[0] == 0.0
+
+
 def test_rationale_not_applicable_below_min_directives(tmp_path):
     index = _entry(tmp_path, "# G\n\n- Run `pytest -q` before pushing work\n")
     assert quality.check_rationale_present(index) is None
