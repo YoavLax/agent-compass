@@ -29,6 +29,10 @@ _LINT_HINTS = (
 #: not just the exact bare filename.
 _DOCKERFILE_RE = re.compile(r"(?i)^dockerfile([._-].+)?$|^.+[._-]dockerfile$")
 
+#: Test files named for what they are, wherever they sit in the tree.
+_TEST_FILE_RE = re.compile(
+    r"\.(?:test|spec)\.[cm]?[jt]sx?$|^test_.+\.py$|_test\.(?:py|rb|dart|exs)$|_spec\.rb$"
+)
 #: .NET test project naming convention (Foo.Tests.csproj, Foo.UnitTests.fsproj,
 #: Foo.IntegrationTests.vbproj) \u2014 the de facto standard for locating test
 #: projects in a .NET solution, since they are rarely named "tests"/"test".
@@ -137,11 +141,18 @@ def probe(tree: RepoTree) -> RepoFacts:
         "src" in f.parts and "test" in f.parts and f.parts.index("test") == f.parts.index("src") + 1
         for f in tree.files
     )
+    # Test files kept beside the code they cover, and Cargo's per-crate `tests/`.
+    # In a workspace neither appears at the root.
+    has_colocated_tests = any(
+        _TEST_FILE_RE.search(f.name) or (f.suffix == ".rs" and "tests" in f.parts[:-1])
+        for f in tree.files
+    )
     has_tests_dir = (
         any(f.parts[0] in ("tests", "test") for f in tree.files)
         or has_dotnet_test_project
         or has_go_test_files
         or has_maven_test_dir
+        or has_colocated_tests
     )
     test_evidence = (
         has_pytest or has_js_test_config or has_tests_dir

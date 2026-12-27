@@ -96,6 +96,7 @@ class ArtifactKind(str, Enum):
     ENTRYPOINT_CLAUDE = "entrypoint_claude"
     ENTRYPOINT_GEMINI = "entrypoint_gemini"
     AGENTS_MD = "agents_md"
+    CLAUDE_MD_NESTED = "claude_md_nested"
     INSTRUCTIONS = "instructions"
     PROMPT = "prompt"
     AGENT = "agent"

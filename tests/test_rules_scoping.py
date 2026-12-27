@@ -10,6 +10,8 @@ from airx.discovery import build_index
 from airx.model import Diagnostic, Severity
 import airx.rules.scoping as scoping
 
+REAL_RULES = ("- Two-space indent, and no trailing commas in function calls.\n- Name files after the component "
+           "they export.\n- Do not import from another feature; go through its index file.\n")
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -72,16 +74,28 @@ def test_scoped_files_present_violated_without_scoped_files(tmp_path):
 
 def test_scoped_files_present_satisfied_by_nested_agents_md(tmp_path):
     _write(tmp_path, "AGENTS.md", "# Agents\n")
-    _write(tmp_path, "docs/AGENTS.md", "# Docs agents\n")
+    _write(tmp_path, "docs/AGENTS.md", REAL_RULES)
     sat, diags = scoping.check_scoped_files_present(_index(tmp_path))
     assert sat == 1.0
     assert diags == []
 
 
 def test_scoped_files_present_satisfied_by_claude_rule(tmp_path):
-    _write(tmp_path, ".claude/rules/style.md", "# Style\n\n- Two-space indent.\n")
+    _write(tmp_path, ".claude/rules/style.md", REAL_RULES)
     sat, diags = scoping.check_scoped_files_present(_index(tmp_path))
     assert sat == 1.0
+
+
+def test_scoped_files_present_satisfied_by_nested_claude_md(tmp_path):
+    _write(tmp_path, "compiler/CLAUDE.md", REAL_RULES)
+    assert scoping.check_scoped_files_present(_index(tmp_path)) == (1.0, [])
+
+
+def test_scoped_files_present_gives_a_stub_partial_credit(tmp_path):
+    _write(tmp_path, ".claude/rules/style.md", "# Style\n\nTwo-space indent.\n")
+    sat, diags = scoping.check_scoped_files_present(_index(tmp_path))
+    assert 0 < sat < 0.2
+    assert len(diags) == 1
 
 
 # --- scoping.applyto.declared ------------------------------------------------

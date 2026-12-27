@@ -100,20 +100,14 @@ def _entrypoints(index: ArtifactIndex) -> list[ParsedDocument]:
     return list(index.entrypoint_docs())
 
 
-#: Like `_IMPORT_RE`, but also matching targets that start with a dot, such as
-#: `@.github/copilot-instructions.md` and `@../AGENTS.md`.
-_BRIDGE_IMPORT_RE = re.compile(r"(?m)(?:^|\s)@([A-Za-z0-9_./-]+)")
-
-
 _ROOT_AGENTS_MD = PurePosixPath("AGENTS.md")
 
 
 def _import_targets(doc: ParsedDocument, path: PurePosixPath) -> set[str]:
-    """Repo-relative targets of the `@path` imports in the file at `path`. A
-    trailing dot is sentence punctuation ("See @AGENTS.md."), not the path's."""
+    """Repo-relative targets of the `@path` imports in the file at `path`."""
     return {
-        posixpath.normpath(posixpath.join(path.parent.as_posix(), token.rstrip(".")))
-        for token in _BRIDGE_IMPORT_RE.findall(md.strip_code(doc.body))
+        posixpath.normpath(posixpath.join(path.parent.as_posix(), token))
+        for token in md.import_tokens(doc.body)
     }
 
 
@@ -127,7 +121,7 @@ def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, Pur
     for doc, path in zip(_entrypoints(index), paths):
         body = md.strip_code(doc.body)
         targets = _import_targets(doc, path)
-        rest = re.sub(r"\s+", "", _BRIDGE_IMPORT_RE.sub("", body))
+        rest = re.sub(r"\s+", "", md.IMPORT_RE.sub("", body))
         if targets and targets <= graded - {path.as_posix()} and len(rest) < 40:
             continue
         out.append((doc, path))
@@ -401,7 +395,7 @@ def check_imports_resolve(index: ArtifactIndex):
         normalized = posixpath.normpath(token)
         if normalized.startswith(".."):
             reason = "escapes the repository root"
-        elif normalized not in tree_files:
+        elif normalized not in tree_files and not index.tree.via_link(normalized):
             reason = "does not exist in the scanned tree"
         else:
             ok += 1

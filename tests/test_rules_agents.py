@@ -11,6 +11,12 @@ from airx.discovery import build_index
 from airx.model import Severity
 from airx.rules import agents as rules  # direct import: not yet wired into airx.rules/__init__
 
+#: Enough instructions to count as an artifact rather than a stub.
+REAL_BODY = (
+    "Check the change against the style guide, run the affected tests, and report each problem "
+    "with its file and line. Stop and ask before touching generated code or migrations.\n"
+)
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 GOOD_AGENT = """---
@@ -58,7 +64,7 @@ def test_agents_present_violated_when_no_agents(tmp_path):
 
 
 def test_prompts_present_satisfied(tmp_path):
-    index = _index(tmp_path, {".github/prompts/deploy.prompt.md": "Deploy the app.\n"})
+    index = _index(tmp_path, {".github/prompts/deploy.prompt.md": REAL_BODY})
     sat, diags = rules.check_prompts_present(index)
     assert sat == 1.0
     assert diags == []
@@ -410,7 +416,7 @@ def test_prompt_frontmatter_na_without_prompts(tmp_path):
 
 def test_commands_present_satisfied(tmp_path):
     index = _index(tmp_path, {
-        ".claude/commands/review.md": "---\ndescription: Reviews the diff.\n---\n\nReview it.\n",
+        ".claude/commands/review.md": "---\ndescription: Reviews the diff.\n---\n\n" + REAL_BODY,
     })
     sat, diags = rules.check_commands_present(index)
     assert sat == 1.0
@@ -556,3 +562,37 @@ def test_prompt_agent_unknown_name_is_still_flagged(tmp_path):
     }))
     assert sat == 0.0
     assert "no-such-agent" in diags[0][1].message
+
+
+# =============================================================================
+# presence credit for stubs
+# =============================================================================
+
+def test_stub_prompts_earn_proportional_credit_and_do_not_add_up(tmp_path):
+    index = _index(tmp_path, {
+        f".github/prompts/p{i}.prompt.md": "Do the thing now please.\n" for i in range(9)
+    })
+    sat, diags = rules.check_prompts_present(index)
+    assert sat == 5 / 25
+    assert "5 word" in diags[0][1].message
+
+
+def test_stub_beside_a_real_command_costs_nothing(tmp_path):
+    index = _index(tmp_path, {
+        ".claude/commands/a.md": "Do it.\n", ".claude/commands/b.md": REAL_BODY,
+    })
+    assert rules.check_commands_present(index) == (1.0, [])
+
+
+def test_headings_and_comments_are_not_instructions(tmp_path):
+    index = _index(tmp_path, {
+        ".claude/commands/a.md": f"# {REAL_BODY}\n<!-- {REAL_BODY} -->\n",
+    })
+    assert rules.check_commands_present(index)[0] == 0.0
+
+
+def test_short_command_that_loads_a_real_document_is_not_a_stub(tmp_path):
+    files = {".claude/commands/release.md": "Follow [the runbook](../../docs/release.md).\n"}
+    assert rules.check_commands_present(_index(tmp_path, files))[0] < 1.0
+    files["docs/release.md"] = REAL_BODY
+    assert rules.check_commands_present(_index(tmp_path, files))[0] == 1.0

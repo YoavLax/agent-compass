@@ -35,9 +35,12 @@ from pathlib import Path, PurePosixPath
 
 from airx import config, fs, markdown as md
 from airx.discovery import ArtifactIndex
-from airx.model import Applicability, Diagnostic, ParsedDocument, Pillar, RuleSource, Severity
+from airx.model import (
+    Applicability, ArtifactKind, Diagnostic, ParsedDocument, Pillar, RuleSource, Severity,
+)
 from airx.rules.fields import classify_unknown_fields, extensions_message, typo_message
 from airx.rules.registry import RuleScope, rule
+from airx.substance import presence_credit
 from airx.tokenizer import estimate_tokens
 
 # --- shared patterns (vendored from agenteval/rules/frontmatter.py & description.py) ---
@@ -1189,6 +1192,10 @@ def _repo_path_of_github_link(ref: str) -> str | None:
     return posixpath.normpath(match.group(1)) if match else None
 
 
+#: A template committed next to where its output is written.
+_TEMPLATE_SUFFIXES = (".j2", ".tmpl", ".template", ".hbs")
+
+
 @rule(
     id="skills.references.resolve", pillar=Pillar.SKILLS, scope=RuleScope.SKILL,
     applicability=Applicability.QUALITY, weight=5, severity=Severity.ERROR,
@@ -1248,6 +1255,10 @@ def check_references_resolve(doc: ParsedDocument, index: ArtifactIndex):
             continue  # leaves the repository; nothing in the listing to check
         if index.tree.resolves(target) or not index.tree.lists(target):
             continue
+        if any(index.tree.resolves(target + suffix) for suffix in _TEMPLATE_SUFFIXES):
+            continue  # rendered from a committed template
+        if "/" in ref and not ref.startswith(".") and index.tree.resolves(posixpath.normpath(ref)):
+            continue  # written from the repository root, and present there
         github_path = _repo_path_of_github_link(ref)
         if github_path is None or not index.tree.resolves(github_path):
             diags.append(Diagnostic(rule_id="skills.references.resolve", severity=Severity.ERROR,
@@ -1343,8 +1354,21 @@ def check_compat_unverified(doc: ParsedDocument):
     effort="authoring",
 )
 def check_skills_present(index):
-    if index.skills:
-        return 1.0, []
+    # A skill that failed to parse is `skills.parses`' finding; alone it does
+    # not make the repository one that has skills.
+    skills = [
+        a for a in index.artifacts
+        if a.kind == ArtifactKind.SKILL and (a.doc is not None or a.not_analyzed)
+    ]
+    if skills:
+        credit, fullest, words = presence_credit(skills, index.tree)
+        if credit >= 1.0:
+            return 1.0, []
+        return credit, [(fullest.rel_path, Diagnostic(
+            rule_id="skills.present", severity=Severity.WARNING,
+            message=f"The fullest SKILL.md has only {words} word(s) of instructions; "
+                    f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="skills.present", severity=Severity.WARNING,
         message="No SKILL.md files found. Agent Skills let both Copilot and Claude Code load "

@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from airx import markdown as md
 from airx.discovery import ArtifactIndex
 from airx.model import (
     Applicability,
@@ -25,13 +26,13 @@ from airx.model import (
     Severity,
 )
 from airx.rules.registry import RuleScope, rule
+from airx.substance import hooks_do_something
 
 if TYPE_CHECKING:
     from airx.probe import RepoFacts
 
 # --- snippet collection -------------------------------------------------------
 
-_FENCED_BLOCK_RE = re.compile(r"^(?:```|~~~)[^\n]*\n(.*?)^(?:```|~~~)\s*$", re.MULTILINE | re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
 # --- command tokens (plan-v2-fable.md §4.6) -----------------------------------
@@ -43,11 +44,49 @@ _BUILD_COMMAND_TOKENS: tuple[str, ...] = (
     "cargo build", "go build", "python -m build", "dotnet build",
 )
 _LINT_TOKENS: tuple[str, ...] = (
-    "lint", "format", "fmt", "ruff", "eslint", "prettier", "flake8", "black",
+    "lint", "format", "fmt", "ruff", "eslint", "prettier", "flake8", "black", "clippy", "biome",
+    "oxlint", "oxfmt", "pre-commit", "prek",
 )
 _LINT_BARE_RES: tuple[re.Pattern[str], ...] = tuple(
     re.compile(r"\b" + re.escape(tok) + r"\b") for tok in _LINT_TOKENS
 )
+
+#: Test programs recognised as a whole word, so `jest.config.js` is not one.
+_TEST_PROGRAMS = frozenset({
+    "jest", "vitest", "mocha", "phpunit", "rspec", "ctest", "unittest", "nextest",
+})
+_TEST_VERBS = frozenset({"test", "tests", "e2e", "spec", "specs", *_TEST_PROGRAMS})
+_BUILD_VERBS = frozenset({"build", "compile", "bundle"})
+
+#: Task runners and build tools: the task may follow flags or a workspace name
+#: (`pnpm --filter web test`), so any later word can name it. `make` is absent
+#: because its targets are resolved against the real Makefile.
+_TASK_RUNNERS = frozenset({
+    "npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "deno", "nx", "turbo", "lerna", "rush",
+    "just", "task", "mise", "invoke", "rake", "bundle", "composer", "uv", "uvx", "poetry", "pdm",
+    "hatch", "nox", "pants", "bazel", "bazelisk", "buck2", "gradle", "gradlew", "mvn", "mvnw",
+    "sbt", "cargo", "go", "dotnet", "swift", "xcodebuild", "mix", "docker",
+})
+#: Runner subcommands whose arguments are package names, not tasks.
+_PACKAGE_SUBCOMMANDS = frozenset({"install", "i", "add", "remove", "uninstall", "init", "create", "sync"})
+_INTERPRETERS = frozenset({"bash", "sh", "zsh", "node", "python", "python3", "ruby", "php"})
+#: First words that make `<word> test` something other than a command: shell
+#: utilities, language keywords, and prose.
+_NOT_PROGRAMS = frozenset({
+    "make", "cd", "ls", "rm", "mv", "cp", "cat", "mkdir", "touch", "echo", "export", "source",
+    "find", "grep", "rg", "sed", "git", "gh", "curl", "sudo", "test", "tests", "build",
+    "import", "from", "const", "let", "var", "def", "class", "function", "func", "fn", "type",
+    "interface", "struct", "enum", "package", "module", "namespace", "public", "private",
+    "static", "async", "await", "return", "new", "if", "for", "while", "use", "using", "with",
+    "run", "add", "write", "the", "a", "an", "all", "no", "and", "or", "to", "in", "on", "unit",
+    "integration", "every", "each", "your", "this", "fix", "feat", "chore", "update",
+})
+_PROGRAM_RE = re.compile(r"\.{0,2}[\w./-]*[\w-]")
+_ENV_ASSIGNMENT_RE = re.compile(r"\w+=\S*")
+_SEGMENT_SPLIT_RE = re.compile(r"&&|\|\||[;|]")
+_WORD_PART_RE = re.compile(r"[:=.-]")
+_SCRIPT_PART_RE = re.compile(r"[:=._-]")
+_SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb")
 
 # `npm run <s>` / `yarn <s>` / `pnpm <s>` script invocations and `make <t>`
 # target invocations; the captured name is resolved against RepoFacts.
@@ -87,12 +126,12 @@ def _collect_snippets(index: ArtifactIndex) -> tuple[str, ...]:
     snippets: list[str] = []
     for doc in _command_docs(index):
         body = doc.body
-        for block in _FENCED_BLOCK_RE.findall(body):
+        for block in md.CODE_BLOCK_RE.findall(body):
             for line in block.splitlines():
                 stripped = line.strip()
                 if stripped:
                     snippets.append(stripped.lower())
-        prose = _FENCED_BLOCK_RE.sub("", body)
+        prose = md.CODE_BLOCK_RE.sub("", body)
         for span in _INLINE_CODE_RE.findall(prose):
             stripped = span.strip()
             if stripped:
@@ -112,16 +151,68 @@ def _make_targets(snippet: str, facts: "RepoFacts") -> list[str]:
     return [name for name in _MAKE_TARGET_RE.findall(snippet) if name in known]
 
 
+def _names_task(word: str, verbs: frozenset[str]) -> bool:
+    """Whether a command-line word names one of `verbs`: `test`, `test:unit`,
+    `:app:test`. Flags and paths name something else."""
+    return (
+        not word.startswith("-") and "/" not in word
+        and not verbs.isdisjoint(_WORD_PART_RE.split(word))
+    )
+
+
+def _is_task_script(path: str, verbs: frozenset[str]) -> bool:
+    """`./scripts/run-tests.sh`, but not `tests/helpers.py`."""
+    name = path.rsplit("/", 1)[-1]
+    return name.endswith(_SCRIPT_SUFFIXES) and not verbs.isdisjoint(_SCRIPT_PART_RE.split(name))
+
+
+def _runs_task(snippet: str, verbs: frozenset[str]) -> bool:
+    """Whether a snippet is a command line that runs one of `verbs`.
+
+    Projects wrap their tooling (`hogli test`, `./x.py build`), so an unknown
+    program counts when the task is its first argument. Anything looser reads
+    prose and code samples as commands.
+    """
+    if snippet.startswith("#"):
+        return False
+    command = snippet.removeprefix("$ ").split(" #", 1)[0]
+    for segment in _SEGMENT_SPLIT_RE.split(command):
+        words = segment.split()
+        while words and _ENV_ASSIGNMENT_RE.fullmatch(words[0]):
+            words.pop(0)
+        if not words or not _PROGRAM_RE.fullmatch(words[0]):
+            continue
+        program, args = words[0].rsplit("/", 1)[-1], words[1:]
+        if program in verbs & _TEST_PROGRAMS:
+            return True
+        if words[0].startswith("./") and _is_task_script(words[0], verbs):
+            return True
+        if not args:
+            continue
+        if program in _TASK_RUNNERS:
+            if args[0] not in _PACKAGE_SUBCOMMANDS and any(_names_task(a, verbs) for a in args):
+                return True
+        elif program in _INTERPRETERS:
+            # `node scripts/jest`: an interpreter can run a script by its bare name.
+            script = args[1] if args[0] == "-m" and len(args) > 1 else args[0]
+            if _is_task_script(script, verbs) or _is_task_script(script + ".js", verbs):
+                return True
+        elif program not in _NOT_PROGRAMS and _names_task(args[0], verbs):
+            return True
+    return False
+
+
 def _documents_test_command(snippet: str, facts: "RepoFacts") -> bool:
-    if any(tok in snippet for tok in _TEST_COMMAND_TOKENS):
+    if any(tok in snippet for tok in _TEST_COMMAND_TOKENS) or _runs_task(snippet, _TEST_VERBS):
         return True
-    if _script_names(snippet, facts):
+    if any("test" in name or "e2e" in name or "spec" in name
+           for name in _script_names(snippet, facts)):
         return True
     return any("test" in target for target in _make_targets(snippet, facts))
 
 
 def _documents_build_command(snippet: str, facts: "RepoFacts") -> bool:
-    if any(tok in snippet for tok in _BUILD_COMMAND_TOKENS):
+    if any(tok in snippet for tok in _BUILD_COMMAND_TOKENS) or _runs_task(snippet, _BUILD_VERBS):
         return True
     if any("build" in name for name in _script_names(snippet, facts)):
         return True
@@ -305,13 +396,23 @@ def check_loop_instructed(index: ArtifactIndex):
 )
 def check_hooks_present(index: ArtifactIndex):
     settings = index.claude_settings
-    has_settings_hooks = (
-        settings is not None
-        and isinstance(settings.json_data, dict)
-        and "hooks" in settings.json_data
+    settings_hooks = (
+        settings.json_data.get("hooks")
+        if settings is not None and isinstance(settings.json_data, dict) else None
     )
-    if index.hooks or has_settings_hooks:
+    # An unread or malformed hook file keeps its credit: the first is a limit
+    # of the scan, the second is `verify.hooks.schema`'s finding.
+    if hooks_do_something(settings_hooks) or any(
+        not isinstance(a.json_data, dict) or hooks_do_something(a.json_data.get("hooks"))
+        for a in index.hooks
+    ):
         return 1.0, []
+    if index.hooks or settings_hooks is not None:
+        return 0.0, [Diagnostic(
+            rule_id="verify.hooks.present", severity=Severity.INFO,
+            message="Hooks are configured but do nothing (no entries, or only no-op commands "
+                    "such as `true` or `echo`).",
+        )]
     return 0.0, [Diagnostic(
         rule_id="verify.hooks.present", severity=Severity.INFO,
         message="No automated hooks configured (.github/hooks/*.json or a `hooks` key in "

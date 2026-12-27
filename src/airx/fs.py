@@ -39,6 +39,9 @@ class RepoTree:
     #: them", which is the case for any real checkout — so a local scan and a
     #: complete remote fetch are the same thing to every consumer.
     materialized: frozenset[PurePosixPath] | None = None
+    #: Symlinks in the repository. They are never followed or read, so they are
+    #: not in `files`, but a reference to one is not a reference to nothing.
+    links: frozenset[PurePosixPath] = frozenset()
 
     def has_content(self, rel: PurePosixPath) -> bool:
         """Whether `rel`'s bytes can be read from this snapshot."""
@@ -56,7 +59,17 @@ class RepoTree:
         convention of linking a folder rather than one of its files.
         """
         candidate = posix_path.strip("/")
-        return candidate in self._listed_files or candidate in self._listed_dirs
+        return (
+            candidate in self._listed_files
+            or candidate in self._listed_dirs
+            or self.via_link(candidate)
+        )
+
+    def via_link(self, posix_path: str) -> bool:
+        """Whether `posix_path` is a symlink or lies beneath one. What it leads
+        to is unknown by design, so callers must not report it as missing."""
+        path = PurePosixPath(posix_path)
+        return path in self.links or not self.links.isdisjoint(path.parents)
 
     def lists(self, posix_path: str) -> bool:
         """Whether the listing could contain `posix_path` at all.
@@ -94,6 +107,7 @@ def scan(
 ) -> RepoTree:
     root = root.resolve()
     found: list[PurePosixPath] = []
+    links: set[PurePosixPath] = set()
 
     def _walk(dir_path: Path) -> None:
         if len(found) >= max_files:
@@ -106,6 +120,7 @@ def scan(
             if len(found) >= max_files:
                 return
             if entry.is_symlink():
+                links.add(PurePosixPath(entry.relative_to(root).as_posix()))
                 continue
             if entry.is_dir():
                 if entry.name in excluded_dirs:
@@ -117,4 +132,4 @@ def scan(
 
     _walk(root)
     found.sort(key=lambda p: p.as_posix())
-    return RepoTree(root=root, files=tuple(found))
+    return RepoTree(root=root, files=tuple(found), links=frozenset(links))

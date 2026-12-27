@@ -398,3 +398,13 @@ def test_progress_hook_reports_the_real_snapshot_and_changes_nothing(tmp_path):
     linked = [e for e in events if e[0] == "linked"]
     fetched = fetching[-1][1] + (linked[-1][1] if linked else 0)
     assert fetched == stats.fetched_files
+
+
+def test_snapshot_reads_imports_and_remembers_symlinks(tmp_path):
+    fetcher = FakeFetcher({
+        "CLAUDE.md": "@docs/rules.md\n", "docs/rules.md": "word " * 250, "docs/linked.md": "rules.md",
+    }, modes={"docs/linked.md": "120000"})
+    tree, _ = fetch_snapshot(RemoteRepo("o", "r"), tmp_path, fetcher=fetcher)
+    assert tree.has_content(PurePosixPath("docs/rules.md"))
+    assert PurePosixPath("docs/linked.md") not in tree.files
+    assert tree.resolves("docs/linked.md")

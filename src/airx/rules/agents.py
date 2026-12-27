@@ -24,6 +24,7 @@ from airx.rules import skills as skills_rules
 from airx.rules.fields import classify_unknown_fields, extensions_message, typo_message
 from airx.rules.registry import RuleScope, rule
 from airx.rules.skills import score_description
+from airx.substance import presence_credit
 from airx.tokenizer import estimate_tokens
 
 _DOC_URL_CLAUDE_AGENTS = "https://code.claude.com/docs/en/sub-agents"
@@ -83,7 +84,14 @@ def _description_of(artifact: Artifact) -> str | None:
 )
 def check_agents_present(index: ArtifactIndex):
     if index.agents:
-        return 1.0, []
+        credit, fullest, words = presence_credit(index.agents, index.tree)
+        if credit >= 1.0:
+            return 1.0, []
+        return credit, [(fullest.rel_path, Diagnostic(
+            rule_id="agents.present", severity=Severity.INFO,
+            message=f"The fullest agent has only {words} word(s) of instructions; "
+                    f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="agents.present", severity=Severity.INFO,
         message="No custom agent files found (.github/agents/**/*.md or .claude/agents/**/*.md).",
@@ -102,7 +110,14 @@ def check_agents_present(index: ArtifactIndex):
 )
 def check_prompts_present(index: ArtifactIndex):
     if index.prompts:
-        return 1.0, []
+        credit, fullest, words = presence_credit(index.prompts, index.tree)
+        if credit >= 1.0:
+            return 1.0, []
+        return credit, [(fullest.rel_path, Diagnostic(
+            rule_id="prompts.present", severity=Severity.INFO,
+            message=f"The fullest prompt file has only {words} word(s) of instructions; "
+                    f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="prompts.present", severity=Severity.INFO,
         message="No reusable prompt files found (.github/prompts/**/*.prompt.md).",
@@ -122,7 +137,14 @@ def check_prompts_present(index: ArtifactIndex):
 )
 def check_commands_present(index: ArtifactIndex):
     if index.commands:
-        return 1.0, []
+        credit, fullest, words = presence_credit(index.commands, index.tree)
+        if credit >= 1.0:
+            return 1.0, []
+        return credit, [(fullest.rel_path, Diagnostic(
+            rule_id="agents.commands.present", severity=Severity.INFO,
+            message=f"The fullest command has only {words} word(s) of instructions; "
+                    f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="agents.commands.present", severity=Severity.INFO,
         message="No reusable Claude commands found (.claude/commands/**/*.md).",

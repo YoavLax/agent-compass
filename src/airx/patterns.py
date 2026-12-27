@@ -157,6 +157,13 @@ DISCOVERY_PATTERNS: tuple[PatternSpec, ...] = (
         lambda rel: rel == PurePosixPath("CLAUDE.local.md"),
     ),
     PatternSpec(ArtifactKind.AGENTS_MD, Platform.NEUTRAL, lambda rel: rel.name == "AGENTS.md"),
+    # "Claude also discovers `CLAUDE.md` and `CLAUDE.local.md` files in
+    # subdirectories under your current working directory. Instead of loading
+    # them at launch, Claude Code loads each one once Claude reads, writes, or
+    # edits another file in that subdirectory."
+    # https://code.claude.com/docs/en/memory#how-claude-md-files-load
+    # The two root locations were claimed by ENTRYPOINT_CLAUDE above.
+    PatternSpec(ArtifactKind.CLAUDE_MD_NESTED, Platform.CLAUDE, lambda rel: rel.name == "CLAUDE.md"),
     PatternSpec(ArtifactKind.INSTRUCTIONS, Platform.COPILOT, _is_instructions_file),
     PatternSpec(ArtifactKind.PROMPT, Platform.COPILOT, _is_prompt_file),
     PatternSpec(ArtifactKind.AGENT, Platform.NEUTRAL, _is_agent_file),  # platform refined below

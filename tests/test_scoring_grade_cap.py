@@ -1,8 +1,11 @@
 """Tests for the ERROR-severity grade cap (plan.md open question 4, resolved:
-any unwaived error-severity finding caps the overall grade at C)."""
+any unwaived error-severity finding caps the overall grade at C, or at B when it
+affects a few files out of many)."""
+import re
+import shutil
 from pathlib import Path
 
-from airx import fs
+from airx import config, fs
 from airx.discovery import build_index
 from airx.scoring import score
 
@@ -84,3 +87,24 @@ def test_error_capped_repo_cannot_claim_a_maturity_level_above_the_cap():
     assert card.grade == "C"
     assert card.maturity_level == 3
     assert card.maturity_label == "Standardized"
+
+
+def _skills_repo(tmp_path: Path, total: int, broken: int):
+    """The clean fixture plus `total` skills, `broken` of them misnamed."""
+    root = tmp_path / "repo"
+    shutil.copytree(FIXTURES / "repo_good_skill", root)
+    skill = next(root.rglob("SKILL.md"))
+    text = skill.read_text(encoding="utf-8")
+    for i in range(total):
+        directory = skill.parent.parent / f"extra-{i}"
+        directory.mkdir()
+        name = "wrong" if i < broken else directory.name
+        directory.joinpath("SKILL.md").write_text(
+            re.sub(r"(?m)^name:.*$", f"name: {name}", text, count=1), encoding="utf-8")
+    return build_index(fs.scan(root))
+
+
+def test_an_error_in_a_few_skills_out_of_many_caps_at_b(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "GRADE_BANDS", ((0.0, "A"),))
+    assert score(_skills_repo(tmp_path / "few", 40, 1)).grade == "B"
+    assert score(_skills_repo(tmp_path / "many", 40, 10)).grade == "C"

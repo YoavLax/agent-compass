@@ -94,3 +94,10 @@ def test_agentsmd_alone_is_not_flagged_for_claude():
     _, card = _score("repo_agentsmd_only")
     flagged = {ev.meta.id for ev in card.evaluations if ev.diagnostics}
     assert flagged.isdisjoint({"foundation.agentsmd.bridged", "foundation.claude.entrypoint"})
+
+
+def test_a_repo_of_stubs_scores_low():
+    """Every artifact type is present and none of them says anything. Before
+    presence was graded by content, this repository scored 98 and an A."""
+    _, card = _score("repo_hollow")
+    assert card.grade in ("E", "F")

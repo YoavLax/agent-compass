@@ -9,12 +9,14 @@ repo-scoped; the MCP rules emit per-file `(rel_path, Diagnostic)` findings.
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 from typing import Any, Iterator
 
 from airx import config
 from airx.discovery import ArtifactIndex
 from airx.model import Applicability, Diagnostic, Pillar, Platform, RuleSource, Severity
 from airx.rules.registry import RuleScope, rule
+from airx.substance import mcp_declares_server, workflow_does_something
 
 #: Compiled high-precision credential shapes (config.SECRET_SHAPE_PATTERNS).
 _SECRET_RES: tuple[re.Pattern[str], ...] = tuple(
@@ -56,8 +58,17 @@ def _sorted_mcp(index: ArtifactIndex):
     effort="additive",
 )
 def check_mcp_present(index: ArtifactIndex):
-    if index.mcp:
+    # An unread or unparseable file keeps its credit: the first is a limit of
+    # the scan, the second is `tooling.mcp.valid`'s finding.
+    if any(a.json_data is None or mcp_declares_server(a.json_data, _MCP_SERVER_KEYS)
+           for a in index.mcp):
         return 1.0, []
+    if index.mcp:
+        return 0.0, [(index.mcp[0].rel_path, Diagnostic(
+            rule_id="tooling.mcp.present", severity=Severity.INFO,
+            message="The MCP configuration declares no server that does anything "
+                    "(none at all, or only no-op commands such as `true`).",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="tooling.mcp.present", severity=Severity.INFO,
         message="No MCP configuration found (.mcp.json, .vscode/mcp.json, or mcp.json).",
@@ -274,6 +285,17 @@ def check_devcontainer(index: ArtifactIndex):
     )]
 
 
+def _setup_steps_do_something(index: ArtifactIndex, rel: PurePosixPath) -> bool:
+    """False only when the workflow was read and found to do nothing."""
+    if index.tree is None or not index.tree.has_content(rel):
+        return True
+    try:
+        text = (index.root / str(rel)).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return True
+    return workflow_does_something(text)
+
+
 @rule(
     id="tooling.copilot-setup-steps.present", pillar=Pillar.TOOLING, scope=RuleScope.REPO,
     applicability=Applicability.PRESENCE, weight=3, severity=Severity.INFO,
@@ -290,7 +312,14 @@ def check_devcontainer(index: ArtifactIndex):
 )
 def check_copilot_setup_steps_present(index: ArtifactIndex):
     if index.setup_steps is not None:
-        return 1.0, []
+        rel = index.setup_steps.rel_path
+        if _setup_steps_do_something(index, rel):
+            return 1.0, []
+        return 0.0, [(rel, Diagnostic(
+            rule_id="tooling.copilot-setup-steps.present", severity=Severity.INFO,
+            message="copilot-setup-steps.yml installs nothing: no step does more than check "
+                    "out the code or echo.",
+        ))]
     return 0.0, [Diagnostic(
         rule_id="tooling.copilot-setup-steps.present", severity=Severity.INFO,
         message="No .github/workflows/copilot-setup-steps.yml found; Copilot cloud agent must "

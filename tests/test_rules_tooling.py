@@ -6,6 +6,8 @@ tiny repo written into tmp_path or one of the committed tooling fixtures.
 from pathlib import Path, PurePosixPath
 import json
 
+import pytest
+
 from airx import config, fs
 from airx.discovery import build_index
 from airx.model import Severity
@@ -188,10 +190,34 @@ def test_devcontainer_violated(tmp_path):
 # --- tooling.copilot-setup-steps.present (v0.3.0) ----------------------------
 
 def test_copilot_setup_steps_present_satisfied(tmp_path):
-    _write(tmp_path, ".github/workflows/copilot-setup-steps.yml", "name: setup\n")
+    _write(tmp_path, ".github/workflows/copilot-setup-steps.yml",
+           _setup_steps("npm ci"))
     sat, diags = rules.check_copilot_setup_steps_present(_index(tmp_path))
     assert sat == 1.0
     assert diags == []
+
+
+def _setup_steps(run: str) -> str:
+    return (
+        "jobs:\n  copilot-setup-steps:\n    steps:\n"
+        f"      - uses: actions/checkout@v5\n      - run: {run}\n"
+    )
+
+
+@pytest.mark.parametrize("run", ["echo hi", "'true'", "echo a && exit 0"])
+def test_copilot_setup_steps_that_set_nothing_up_earn_nothing(tmp_path, run):
+    _write(tmp_path, ".github/workflows/copilot-setup-steps.yml", _setup_steps(run))
+    assert rules.check_copilot_setup_steps_present(_index(tmp_path))[0] == 0.0
+
+
+@pytest.mark.parametrize("config, expected", [
+    ('{"mcpServers": {}}', 0.0),
+    ('{"mcpServers": {"x": {"command": "true"}}}', 0.0),
+    ('{"mcpServers": {"x": {"command": "true"}, "y": {"url": "https://example.com/mcp"}}}', 1.0),
+])
+def test_mcp_present_needs_a_server_that_could_run(tmp_path, config, expected):
+    _write(tmp_path, ".mcp.json", config)
+    assert rules.check_mcp_present(_index(tmp_path))[0] == expected
 
 
 def test_copilot_setup_steps_present_violated(tmp_path):

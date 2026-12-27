@@ -6,7 +6,10 @@ Implements plan.md §6 and the v0.2.0 extensions (plan-v2-fable.md §3.6):
   * `.airx.yml` waivers and ignores (§6.7) — waived rules score 1.0 and are
     excluded from the error cap; ignored rules leave the denominator entirely
   * platform sub-scores and the parity delta (§6.5)
-  * grade bands (§6.6) and the ERROR-severity grade cap
+  * grade bands (§6.6) and the ERROR-severity grade cap, which is softer for an
+    error confined to a few files out of many (`config.ISOLATED_ERROR_PILLARS`)
+  * quality multiplied by presence in the pillars whose quality rules judge
+    only the files that exist (`config.EMPTY_CATEGORY_PILLARS`)
 """
 from __future__ import annotations
 
@@ -152,6 +155,15 @@ def _grade_for(overall: float) -> str:
     return "F"
 
 
+def _is_isolated(error: RuleEvaluation) -> bool:
+    """Whether an error affects a few files out of many (see
+    `config.ISOLATED_ERROR_PILLARS`)."""
+    return (
+        error.meta.pillar.value in config.ISOLATED_ERROR_PILLARS
+        and error.satisfaction >= config.ISOLATED_ERROR_MIN_SATISFACTION
+    )
+
+
 def _aggregate(
     evaluations: tuple[RuleEvaluation, ...],
     weights: dict[str, int],
@@ -191,6 +203,10 @@ def _aggregate(
         presence_ratio = _weighted_ratio(presence) if presence else 1.0
         if quality:
             quality_ratio = _weighted_ratio(quality)
+            if pillar.value in config.EMPTY_CATEGORY_PILLARS:
+                quality_ratio *= presence_ratio
+        elif pillar.value in config.EMPTY_CATEGORY_PILLARS:
+            quality_ratio = presence_ratio
         else:
             # No applicable quality rules. If nothing is present at all,
             # there is no quality to speak of (0), not a free pass (1) —
@@ -255,17 +271,23 @@ def score(
     pillar_scores, overall_opt = _aggregate(evaluations, weights)
     overall = overall_opt if overall_opt is not None else 0.0
 
-    has_error = any(
-        e.applicable and not e.waived and e.satisfaction < 1.0 and e.meta.severity == Severity.ERROR
-        for e in evaluations
-    )
+    errors = [
+        e for e in evaluations
+        if e.applicable and not e.waived and e.satisfaction < 1.0 and e.meta.severity == Severity.ERROR
+    ]
+    has_error = bool(errors)
 
     raw_grade = _grade_for(overall)
     grade = raw_grade
     grade_capped = False
-    if has_error and _GRADE_RANK[raw_grade] < _GRADE_RANK[config.ERROR_CAPS_GRADE_AT]:
-        grade = config.ERROR_CAPS_GRADE_AT
-        grade_capped = True
+    if has_error:
+        cap = (
+            config.ISOLATED_ERROR_CAPS_GRADE_AT if all(_is_isolated(e) for e in errors)
+            else config.ERROR_CAPS_GRADE_AT
+        )
+        if _GRADE_RANK[raw_grade] < _GRADE_RANK[cap]:
+            grade = cap
+            grade_capped = True
 
     maturity_level, maturity_label = config.MATURITY_LEVELS[grade]
 
