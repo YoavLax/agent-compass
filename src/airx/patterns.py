@@ -76,8 +76,8 @@ def _is_agent_file(rel: PurePosixPath) -> bool:
 
 def _is_command_file(rel: PurePosixPath) -> bool:
     # `.claude/commands/**/*.md` — reusable Claude Code custom slash commands
-    # (claude-commands.md). No GitHub Copilot equivalent exists today; prompt
-    # files (`.github/prompts/**/*.prompt.md`) already cover that role.
+    # (claude-commands.md). Copilot's counterpart is the prompt file. Skills
+    # have superseded both, and `airx.rules.agents` accepts any of the three.
     return (
         rel.suffix == ".md"
         and len(rel.parts) >= 3

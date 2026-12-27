@@ -8,6 +8,19 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-27
+
+### Changed
+- Ruleset `0.9.0` (D7): **scores rise for repositories that have skills** but no
+  `.claude/commands/` or `.github/prompts/` files.
+- Skills satisfy `agents.commands.present` and `prompts.present`. Claude Code has
+  merged custom commands into skills, and VS Code recommends a skill for new
+  reusable workflows. Commands and prompt files still count.
+- A skill counts only for an assistant that loads it: `.claude/skills/` for
+  Claude Code; `.github/skills/`, `.claude/skills/` or `.agents/skills/` for
+  Copilot. A symlink into one of those folders works too. A skill with
+  `user-invocable: false` does not count.
+
 ## [1.4.1] — 2026-12-27
 
 ### Changed
