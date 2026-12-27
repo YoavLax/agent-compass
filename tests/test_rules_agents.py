@@ -6,6 +6,8 @@ explicitly because rules/__init__ wiring happens centrally later.
 """
 from pathlib import Path, PurePosixPath
 
+import pytest
+
 from airx import fs
 from airx.discovery import build_index
 from airx.model import Severity
@@ -596,3 +598,51 @@ def test_short_command_that_loads_a_real_document_is_not_a_stub(tmp_path):
     assert rules.check_commands_present(_index(tmp_path, files))[0] < 1.0
     files["docs/release.md"] = REAL_BODY
     assert rules.check_commands_present(_index(tmp_path, files))[0] == 1.0
+
+
+# =============================================================================
+# skills stand in for commands and prompt files
+# =============================================================================
+
+def _skill(extra: str = "", body: str = REAL_BODY) -> str:
+    return f"---\nname: review\ndescription: Reviews the diff.\n{extra}---\n\n{body}"
+
+
+@pytest.mark.parametrize("path, copilot, claude", [
+    (".github/skills/review/SKILL.md", 1.0, 0.0),
+    (".agents/skills/review/SKILL.md", 1.0, 0.0),
+    (".claude/skills/review/SKILL.md", 1.0, 1.0),
+    ("plugins/tools/skills/review/SKILL.md", 0.0, 0.0),
+])
+def test_skill_counts_only_for_assistants_that_load_it(tmp_path, path, copilot, claude):
+    index = _index(tmp_path, {path: _skill()})
+    assert rules.check_prompts_present(index)[0] == copilot
+    assert rules.check_commands_present(index)[0] == claude
+
+
+@pytest.mark.parametrize("link, target", [
+    (".claude/skills", "../.agents/skills"),
+    (".claude/skills/review", "../../.agents/skills/review"),
+])
+def test_skill_linked_into_claude_directory_counts(tmp_path, link, target):
+    _index(tmp_path, {".agents/skills/review/SKILL.md": _skill()})
+    (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / link).symlink_to(target, target_is_directory=True)
+    assert rules.check_commands_present(_index(tmp_path, {})) == (1.0, [])
+
+
+def test_link_to_one_skill_does_not_vouch_for_another(tmp_path):
+    _index(tmp_path, {".agents/skills/review/SKILL.md": _skill()})
+    (tmp_path / ".claude/skills").mkdir(parents=True)
+    (tmp_path / ".claude/skills/deploy").symlink_to("../../elsewhere")
+    assert rules.check_commands_present(_index(tmp_path, {}))[0] == 0.0
+
+
+def test_hidden_and_stub_skills_do_not_earn_full_credit(tmp_path):
+    hidden = _index(tmp_path / "a", {
+        ".claude/skills/review/SKILL.md": _skill("user-invocable: false\n")})
+    stub = _index(tmp_path / "b", {
+        ".claude/skills/review/SKILL.md": _skill(body="Do the thing now please.\n")})
+    for check in (rules.check_prompts_present, rules.check_commands_present):
+        assert check(hidden)[0] == 0.0
+        assert check(stub)[0] == 5 / 25

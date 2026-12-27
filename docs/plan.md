@@ -806,7 +806,7 @@ Absorbs the full AgentEval rule set. `<skill>` findings are per-file; the pillar
 | ID | Kind | W | Sev | Src | Check |
 |---|---|---|---|---|---|
 | `agents.present` | P | 5 | I | A | ≥ 1 custom agent (`.github/agents/`, `.claude/agents/`) |
-| `prompts.present` | P | 3 | I | A | ≥ 1 prompt file (`.github/prompts/*.prompt.md`) |
+| `prompts.present` | P | 3 | I | A | ≥ 1 prompt file (`.github/prompts/*.prompt.md`) or, since ruleset 0.9.0, a skill Copilot can load |
 | `agents.frontmatter.present` | Q | 4 | E | S | Agent file has YAML frontmatter |
 | `agents.name.required` | Q | 4 | E | S | `name` present and non-empty (required in Claude format) |
 | `agents.description.required` | Q | 4 | E | S | `description` present |

@@ -19,7 +19,9 @@ from pathlib import PurePosixPath
 
 from airx import config
 from airx.discovery import ArtifactIndex
-from airx.model import Applicability, Artifact, Diagnostic, Pillar, Platform, RuleSource, Severity
+from airx.model import (
+    Applicability, Artifact, ArtifactKind, Diagnostic, Pillar, Platform, RuleSource, Severity,
+)
 from airx.rules import skills as skills_rules
 from airx.rules.fields import classify_unknown_fields, extensions_message, typo_message
 from airx.rules.registry import RuleScope, rule
@@ -31,6 +33,7 @@ _DOC_URL_CLAUDE_AGENTS = "https://code.claude.com/docs/en/sub-agents"
 _DOC_URL_COPILOT_AGENTS = "https://code.visualstudio.com/docs/copilot/customization/custom-agents"
 _DOC_URL_PROMPTS = "https://code.visualstudio.com/docs/copilot/customization/prompt-files"
 _DOC_URL_COMMANDS = "https://code.claude.com/docs/en/commands"
+_DOC_URL_CLAUDE_SKILLS = "https://code.claude.com/docs/en/skills"
 _DOC_URL_MCP = "https://code.claude.com/docs/en/mcp"
 
 #: Container keys under which MCP server definitions live (mirrors
@@ -41,6 +44,12 @@ _MCP_SERVER_KEYS: tuple[str, ...] = ("mcpServers", "servers")
 #: One diagnostic per file, keyed by repo-relative path (scoring normalizes
 #: these tuples into path-annotated findings).
 FileDiag = tuple[PurePosixPath, Diagnostic]
+
+#: Directories each assistant loads project skills from. Copilot:
+#: docs.github.com/en/copilot/concepts/agents/about-agent-skills. Claude Code:
+#: code.claude.com/docs/en/skills, which does not list `.agents/skills`.
+_COPILOT_SKILL_ROOTS = (".github", ".claude", ".agents")
+_CLAUDE_SKILL_ROOTS = (".claude",)
 
 
 def _sorted_artifacts(artifacts: tuple[Artifact, ...]) -> list[Artifact]:
@@ -61,6 +70,42 @@ def _description_of(artifact: Artifact) -> str | None:
     if isinstance(desc, str) and desc.strip():
         return desc
     return None
+
+
+def _is_user_invocable(artifact: Artifact) -> bool:
+    """`user-invocable: false` hides a skill from the `/` menu, so it cannot
+    stand in for a command."""
+    if artifact.doc is None:
+        return True
+    return str(artifact.doc.frontmatter.get("user-invocable", True)).lower() != "false"
+
+
+def _slash_skills(index: ArtifactIndex, roots: tuple[str, ...]) -> list[Artifact]:
+    """Skills a user can run as `/name`, loaded from `<root>/skills/`.
+
+    The directory may also be reached through a symlink, since sharing one
+    folder by linking `.claude/skills` to it is common. A link's target is
+    unknown (`RepoTree.links`), so a link to a whole directory vouches for every
+    skill and a link to one skill vouches for skills with that folder name.
+    """
+    def under_root(path: PurePosixPath) -> bool:
+        return path.name == "skills" and path.parent.name in roots
+
+    links = index.tree.links if index.tree else frozenset()
+    all_linked = any(under_root(link) or link.as_posix() in roots for link in links)
+    linked_names = {link.name for link in links if under_root(link.parent)}
+    return [
+        a for a in _sorted_artifacts(index.artifacts)
+        if a.kind == ArtifactKind.SKILL
+        # A skill that failed to parse is `skills.parses`' finding, not a skill.
+        and (a.doc is not None or a.not_analyzed)
+        and _is_user_invocable(a)
+        and (
+            all_linked
+            or a.rel_path.parent.name in linked_names
+            or any(under_root(parent) for parent in a.rel_path.parents)
+        )
+    ]
 
 
 # =============================================================================
@@ -103,51 +148,60 @@ def check_agents_present(index: ArtifactIndex):
     applicability=Applicability.PRESENCE, weight=3, severity=Severity.INFO,
     source=RuleSource.ADVISORY, doc_url=_DOC_URL_PROMPTS,
     platforms=(Platform.COPILOT,),
-    why="Reusable prompt files turn common workflows into one-command invocations shared by the whole team.",
-    fix="Add a *.prompt.md file under .github/prompts/ for a recurring task.",
+    why="A skill or prompt file turns a common workflow into a one-command invocation shared by the whole team.",
+    fix="Add a skill under .github/skills/<name>/SKILL.md for a recurring task, invoked as /<name>.",
     effort="authoring",
-    summary="At least one reusable prompt file exists (.github/prompts/**/*.prompt.md).",
+    summary="At least one reusable workflow exists for Copilot: a skill in .github/skills/, "
+            ".claude/skills/ or .agents/skills/, or a prompt file (.github/prompts/**/*.prompt.md).",
 )
 def check_prompts_present(index: ArtifactIndex):
-    if index.prompts:
-        credit, fullest, words = presence_credit(index.prompts, index.tree)
+    # VS Code: "For new reusable workflows, create an agent skill." Prompt files
+    # still count, but a repository that moved to skills is not missing them.
+    workflows = [*index.prompts, *_slash_skills(index, _COPILOT_SKILL_ROOTS)]
+    if workflows:
+        credit, fullest, words = presence_credit(workflows, index.tree)
         if credit >= 1.0:
             return 1.0, []
         return credit, [(fullest.rel_path, Diagnostic(
             rule_id="prompts.present", severity=Severity.INFO,
-            message=f"The fullest prompt file has only {words} word(s) of instructions; "
+            message=f"The fullest prompt file or skill has only {words} word(s) of instructions; "
                     f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
         ))]
     return 0.0, [Diagnostic(
         rule_id="prompts.present", severity=Severity.INFO,
-        message="No reusable prompt files found (.github/prompts/**/*.prompt.md).",
+        message="No reusable workflow found for Copilot (a skill in .github/skills/, .claude/skills/ "
+                "or .agents/skills/, or a prompt file in .github/prompts/).",
     )]
 
 
 @rule(
     id="agents.commands.present", pillar=Pillar.AGENTS, scope=RuleScope.REPO,
     applicability=Applicability.PRESENCE, weight=3, severity=Severity.INFO,
-    source=RuleSource.ADVISORY, doc_url=_DOC_URL_COMMANDS,
+    source=RuleSource.ADVISORY, doc_url=_DOC_URL_CLAUDE_SKILLS,
     platforms=(Platform.CLAUDE,),
-    why="Custom commands turn a recurring workflow (review checklist, release steps) into a "
+    why="A skill or custom command turns a recurring workflow (review checklist, release steps) into a "
         "one-invocation, reviewable, versioned prompt instead of a re-typed instruction.",
-    fix="Add a *.md file under .claude/commands/ for a recurring task, invoked as /<name>.",
+    fix="Add a skill under .claude/skills/<name>/SKILL.md for a recurring task, invoked as /<name>.",
     effort="authoring",
-    summary="At least one reusable Claude custom command exists (.claude/commands/**/*.md).",
+    summary="At least one reusable workflow exists for Claude Code: a skill in .claude/skills/ "
+            "or a custom command (.claude/commands/**/*.md).",
 )
 def check_commands_present(index: ArtifactIndex):
-    if index.commands:
-        credit, fullest, words = presence_credit(index.commands, index.tree)
+    # Claude Code: "Custom commands have been merged into skills."
+    workflows = [*index.commands, *_slash_skills(index, _CLAUDE_SKILL_ROOTS)]
+    if workflows:
+        credit, fullest, words = presence_credit(workflows, index.tree)
         if credit >= 1.0:
             return 1.0, []
         return credit, [(fullest.rel_path, Diagnostic(
             rule_id="agents.commands.present", severity=Severity.INFO,
-            message=f"The fullest command has only {words} word(s) of instructions; "
+            message=f"The fullest command or skill has only {words} word(s) of instructions; "
                     f"under {config.ARTIFACT_MIN_WORDS} it counts as a stub.",
         ))]
     return 0.0, [Diagnostic(
         rule_id="agents.commands.present", severity=Severity.INFO,
-        message="No reusable Claude commands found (.claude/commands/**/*.md).",
+        message="No reusable workflow found for Claude Code (a skill in .claude/skills/ or a "
+                "command in .claude/commands/).",
     )]
 
 

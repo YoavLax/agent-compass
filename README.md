@@ -46,7 +46,7 @@ score changes.
 To host the web UI yourself, run `docker compose up` — see
 [Quickstart](#quickstart) below.
 
-> **Status: v1.4.1 "AgentCompass."** All eight scoring pillars are
+> **Status: v1.5.0 "AgentCompass."** All eight scoring pillars are
 > live with a catalog of 106 rules, platform sub-scores, waivers,
 > terminal/JSON/Markdown/SARIF reports, and a clone-free web UI. The original
 > design document is [`plan.md`](docs/plan.md); the v0.2.0 refactor plan is
@@ -279,7 +279,7 @@ scoring path — see [`plan.md`](docs/plan.md) §3 for the determinism contract 
 
 A missing capability scores zero in its pillar, so removing a flawed skill can
 never raise a score. If your repository has no use for skills, custom agents or
-prompt files, leave them out of the score with `.airx.yml`:
+reusable workflows, leave them out of the score with `.airx.yml`:
 
 ```yaml
 ignore:
