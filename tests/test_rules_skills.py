@@ -172,6 +172,26 @@ def test_references_resolve_flags_broken_but_not_out_of_tree(tmp_path):
     assert "scripts/missing.sh" in diags[0].message
 
 
+def test_references_resolve_does_not_judge_unlisted_directories(tmp_path):
+    """`build/` is never listed, so its files cannot be called missing."""
+    doc = _doc(
+        tmp_path, "refs", "name: refs\ndescription: Uses references. Use this skill when asked.",
+        body="\nSee [a](../build/lib/a.ts) and [b](../lib/b.ts).\n",
+    )
+    _, diags = rules.check_references_resolve(doc, _index(tmp_path))
+    assert ["../lib/b.ts" in d.message for d in diags] == [True]
+
+
+def test_references_resolve_github_relative_links_from_the_repo_root(tmp_path):
+    (tmp_path / "CONTRIBUTING.md").write_text("# Contributing\n", encoding="utf-8")
+    doc = _doc(
+        tmp_path, "refs", "name: refs\ndescription: Uses references. Use this skill when asked.",
+        body="\nPer our [guide](../blob/main/CONTRIBUTING.md) and [gone](../blob/main/GONE.md).\n",
+    )
+    _, diags = rules.check_references_resolve(doc, _index(tmp_path))
+    assert ["GONE.md" in d.message for d in diags] == [True]
+
+
 def test_references_resolve_not_applicable_when_no_refs(tmp_path):
     doc = _doc(tmp_path, "norefs", "name: norefs\ndescription: Does something. Use this skill when asked to do something.")
     assert rules.check_references_resolve(doc, _index(tmp_path)) is None

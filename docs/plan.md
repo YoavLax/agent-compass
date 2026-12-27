@@ -183,9 +183,9 @@ broadly. For domain knowledge or workflows that are only relevant sometimes, use
 **Subagents** (`.claude/agents/*.md`) run in isolated context with their own tool allowlists.
 Scoreable: presence, least-privilege `tools`, adversarial-review agent.
 
-**AGENTS.md interop:** Claude Code reads `CLAUDE.md`, **not** `AGENTS.md`. The documented bridge is
-a `CLAUDE.md` containing `@AGENTS.md` plus Claude-specific additions, or a symlink. A repo with
-`AGENTS.md` and no `CLAUDE.md` bridge is invisible to Claude Code — high-value finding.
+**AGENTS.md interop:** Claude Code (v2.1.277 or later) reads `AGENTS.md` when there is no `CLAUDE.md`.
+When both exist it reads only `CLAUDE.md`, so a `CLAUDE.md` that does not import `@AGENTS.md` hides
+it from Claude Code — high-value finding.
 
 **Settings** (`.claude/settings.json`, project scope, committed): `permissions.allow/ask/deny`,
 `hooks`, `env`, `sandbox`, `enabledPlugins`, `extraKnownMarketplaces`, `claudeMdExcludes`.
@@ -668,7 +668,7 @@ Each rule declares `platforms`. Three scores are emitted:
 - `score.overall` — all rules (the headline number)
 
 Plus a **parity delta**: `abs(copilot − claude)`. A delta > 20 raises
-`portability.platform-parity` (e.g. rich `AGENTS.md` with no `CLAUDE.md` bridge).
+`portability.platform-parity` (e.g. rich `AGENTS.md` that `CLAUDE.md` does not import).
 
 ### 6.6 Grades
 
@@ -716,8 +716,8 @@ Legend — **Src**: `S` = spec-derived (objective, from published format docs), 
 |---|---|---|---|---|---|
 | `foundation.entrypoint.present` | P | 10 | E | A | At least one always-on entry point exists (`copilot-instructions.md` \| `AGENTS.md` \| `CLAUDE.md`) |
 | `foundation.copilot.entrypoint` | P | 4 | W | S | `.github/copilot-instructions.md` or `AGENTS.md` present (Copilot) |
-| `foundation.claude.entrypoint` | P | 4 | W | S | `CLAUDE.md` or `.claude/CLAUDE.md` present (Claude) |
-| `foundation.agentsmd.bridged` | Q | 5 | W | S | If `AGENTS.md` exists without `CLAUDE.md`, a bridge (`@AGENTS.md` import or symlink) must exist — otherwise Claude Code cannot see it |
+| `foundation.claude.entrypoint` | P | 4 | W | S | `CLAUDE.md`, `.claude/CLAUDE.md` or a root `AGENTS.md` present (Claude) |
+| `foundation.agentsmd.bridged` | Q | 5 | W | S | If a root `AGENTS.md` and a `CLAUDE.md` both exist, `CLAUDE.md` must import `@AGENTS.md` — otherwise Claude Code cannot see it |
 | `foundation.entrypoint.location` | Q | 3 | E | S | Entry point is in a location the tool actually reads (`.github/` for copilot-instructions; repo root or `.claude/` for CLAUDE.md) |
 | `foundation.section.overview` | Q | 3 | W | A | Contains a project-overview section (heading match ∪ first-paragraph heuristic) |
 | `foundation.section.techstack` | Q | 3 | W | A | Declares the tech stack |
@@ -1080,7 +1080,7 @@ AI-Readiness-Analyzer/
 | Layer | What |
 |---|---|
 | **Unit** | Every rule gets ≥ 3 cases: satisfied, violated, not-applicable. Parser edge cases: BOM, CRLF, no frontmatter, malformed YAML, YAML anchors, type coercion, non-UTF-8, empty file, frontmatter-only file |
-| **Golden corpus** | ~30 committed fixture repos spanning: empty repo; README-only; perfect Copilot-only; perfect Claude-only; perfect dual; `AGENTS.md` with no bridge; broken skill (dirname mismatch); traversal-escape reference; 900-line CLAUDE.md; monorepo with nested configs; skill with base64 blob; hooks with inline secret; `.claude/settings.local.json` committed; MCP with hardcoded token; instructions with no `applyTo`; 20 skills all scoring < 30 |
+| **Golden corpus** | ~30 committed fixture repos spanning: empty repo; README-only; perfect Copilot-only; perfect Claude-only; perfect dual; `AGENTS.md` only; `AGENTS.md` with an unbridged `CLAUDE.md`; broken skill (dirname mismatch); traversal-escape reference; 900-line CLAUDE.md; monorepo with nested configs; skill with base64 blob; hooks with inline secret; `.claude/settings.local.json` committed; MCP with hardcoded token; instructions with no `applyTo`; 20 skills all scoring < 30 |
 | **Determinism** | 50 runs × shuffled FS ordering → identical `canonical_sha256`. Windows/Linux/macOS matrix asserts identical output. Locale matrix (`C`, `tr_TR.UTF-8` for the dotted-I trap, `de_DE.UTF-8`) |
 | **Property** | Hypothesis: arbitrary frontmatter/body never crashes the parser; score always ∈ [0,100]; pillar contributions sum to overall ± 1e-9 |
 | **Anti-gaming** | Deleting all skills must not raise the score. Duplicating a good skill 20× must not raise it above having 1. Padding the entry point must not raise it |

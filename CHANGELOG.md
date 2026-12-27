@@ -8,6 +8,27 @@ report schema and ruleset (see `plan.md` section 3, determinism guarantee D7).
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-27
+
+### Changed
+- Ruleset `0.7.0` (D7): **scores change** for repositories with an `AGENTS.md`
+  or with skills that reference files.
+- Claude Code now reads a root `AGENTS.md` when there is no `CLAUDE.md`, so
+  `foundation.claude.entrypoint` accepts one and `foundation.agentsmd.bridged`
+  no longer applies to it. The bridge rule now fails when a `CLAUDE.md` exists
+  and does not import `AGENTS.md`, because Claude Code then reads only
+  `CLAUDE.md`. Repositories with both files and no import can score lower.
+
+### Fixed
+- `foundation.agentsmd.bridged` no longer fires on a nested `AGENTS.md`.
+- `skills.references.resolve` no longer reports these as missing files, which
+  capped the grade at C:
+  - a number that starts the paragraph after "file:", such as `3.3`
+  - a path under a directory the scan skips, such as `build/`
+  - a path inside an HTML comment
+  - a link in a Markdown example that contains another fenced block
+  - a `../blob/<branch>/<path>` GitHub link whose target exists in the repository
+
 ## [1.2.0] — 2026-12-22
 
 ### Added

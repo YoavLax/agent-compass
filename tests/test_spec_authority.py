@@ -118,6 +118,33 @@ def test_inline_code_spans_are_not_references():
     assert md.extract_references(body) == ["real.md"]
 
 
+def test_a_directive_does_not_reach_into_the_next_paragraph():
+    body = "Stage the resolved file:\n\n```bash\ngit add x\n```\n\n3.3. When in doubt, ask.\n"
+    assert md.extract_references(body) == []
+
+
+def test_a_number_is_not_a_file():
+    assert md.extract_references("Source: 3.3\ninclude: v1.2.0\nfile: 3.3.md\n") == ["3.3.md"]
+
+
+def test_html_comments_are_not_references():
+    body = "<!-- Generated.\nSource: skills/x/T.md in the other repo. -->\nSee [r](real.md).\n"
+    assert md.extract_references(body) == ["real.md"]
+
+
+def test_a_fence_nested_in_a_markdown_example_does_not_end_it():
+    body = (
+        "```markdown\n```bash\nrun\n```\nSee [x](fake.md).\n```\n"
+        "Then [r](real.md).\n"
+    )
+    assert md.extract_references(body) == ["real.md"]
+
+
+def test_unbalanced_fences_do_not_swallow_later_references():
+    body = "```text\n```bash\nrun\n```\nSee [r](real.md).\n"
+    assert md.extract_references(body) == ["real.md"]
+
+
 def test_real_references_still_survive_all_of_that():
     body = (
         "See [the reference guide](references/REFERENCE.md) for details.\n"

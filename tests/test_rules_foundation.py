@@ -3,6 +3,8 @@ foundation.sections.coverage, foundation.imports.resolve, foundation.entrypoint.
 """
 from pathlib import Path, PurePosixPath
 
+import pytest
+
 from airx import fs
 from airx.discovery import build_index
 from airx.model import Platform, Severity
@@ -198,11 +200,21 @@ def test_claude_entrypoint_satisfied_with_claude_md(tmp_path):
     assert diags == []
 
 
-def test_claude_entrypoint_suggests_agents_md_bridge_when_agents_md_present(tmp_path):
+def test_claude_entrypoint_satisfied_by_root_agents_md_alone(tmp_path):
     root = _repo(tmp_path, {"AGENTS.md": "# Agents\n"})
+    assert foundation.check_claude_entrypoint(_index(root)) == (1.0, [])
+
+
+def test_claude_entrypoint_not_satisfied_by_nested_agents_md(tmp_path):
+    root = _repo(tmp_path, {"pkg/AGENTS.md": "# Agents\n"})
     sat, diags = foundation.check_claude_entrypoint(_index(root))
     assert sat == 0.0
-    assert "@AGENTS.md" in diags[0].message
+    assert "root AGENTS.md" in diags[0].message
+
+
+def test_claude_entrypoint_ignores_a_personal_claude_local_md(tmp_path):
+    root = _repo(tmp_path, {"AGENTS.md": "# Agents\n", "CLAUDE.local.md": "# Mine\n"})
+    assert foundation.check_claude_entrypoint(_index(root)) == (1.0, [])
 
 
 def test_claude_entrypoint_suggests_copilot_instructions_bridge_without_agents_md(tmp_path):
@@ -221,6 +233,43 @@ def test_claude_entrypoint_generic_message_without_any_entrypoint(tmp_path):
     assert sat == 0.0
     assert "@AGENTS.md" not in diags[0].message
     assert "@.github/copilot-instructions.md" not in diags[0].message
+
+
+# --- foundation.agentsmd.bridged ---------------------------------------------
+
+@pytest.mark.parametrize("files", [
+    {"AGENTS.md": "# Agents\n"},
+    {"CLAUDE.md": "# Memory\n"},
+    {"CLAUDE.md": "# Memory\n", "pkg/AGENTS.md": "# Agents\n"},
+])
+def test_agentsmd_bridge_not_applicable_without_both_root_files(tmp_path, files):
+    assert foundation.check_agentsmd_bridged(_index(_repo(tmp_path, files))) is None
+
+
+@pytest.mark.parametrize("files", [
+    {"CLAUDE.md": "@AGENTS.md\n"},
+    {"CLAUDE.md": "# Memory\n\nSee @./AGENTS.md.\n"},
+    {".claude/CLAUDE.md": "@../AGENTS.md\n"},
+    {"CLAUDE.md": "# Memory\n", ".claude/CLAUDE.md": "@../AGENTS.md\n"},
+    {"CLAUDE.md": "# Agents\n"},
+])
+def test_agentsmd_bridge_passes_when_claude_sees_the_content(tmp_path, files):
+    root = _repo(tmp_path, {"AGENTS.md": "# Agents\n", **files})
+    assert foundation.check_agentsmd_bridged(_index(root)) == (1.0, [])
+
+
+@pytest.mark.parametrize("path, body, token", [
+    ("CLAUDE.md", "# Memory\n", "'@AGENTS.md'"),
+    ("CLAUDE.md", "Write `@AGENTS.md` to import it.\n", "'@AGENTS.md'"),
+    ("CLAUDE.md", "@pkg/AGENTS.md\n", "'@AGENTS.md'"),
+    (".claude/CLAUDE.md", "# Memory\n", "'@../AGENTS.md'"),
+])
+def test_agentsmd_bridge_fails_when_claude_md_hides_agents_md(tmp_path, path, body, token):
+    root = _repo(tmp_path, {"AGENTS.md": "# Agents\n", path: body})
+    sat, diags = foundation.check_agentsmd_bridged(_index(root))
+    assert sat == 0.0
+    assert diags[0][0].as_posix() == path
+    assert token in diags[0][1].message
 
 
 # --- metadata backfill --------------------------------------------------------

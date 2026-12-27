@@ -58,6 +58,15 @@ class RepoTree:
         candidate = posix_path.strip("/")
         return candidate in self._listed_files or candidate in self._listed_dirs
 
+    def lists(self, posix_path: str) -> bool:
+        """Whether the listing could contain `posix_path` at all.
+
+        Nothing under an excluded directory is ever listed, so for a path such
+        as `build/lib/x.ts` absence from `files` is not evidence of absence
+        from the repository.
+        """
+        return DEFAULT_EXCLUDED_DIRS.isdisjoint(PurePosixPath(posix_path).parts)
+
     @cached_property
     def _listed_files(self) -> frozenset[str]:
         return frozenset(rel.as_posix() for rel in self.files)

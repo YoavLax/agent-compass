@@ -88,3 +88,9 @@ def test_agentsmd_without_claude_bridge_is_flagged():
     ]
     assert len(bridge_findings) == 1
     assert "Claude Code" in bridge_findings[0].message
+
+
+def test_agentsmd_alone_is_not_flagged_for_claude():
+    _, card = _score("repo_agentsmd_only")
+    flagged = {ev.meta.id for ev in card.evaluations if ev.diagnostics}
+    assert flagged.isdisjoint({"foundation.agentsmd.bridged", "foundation.claude.entrypoint"})

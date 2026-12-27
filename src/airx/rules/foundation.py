@@ -2,7 +2,7 @@
 point (`.github/copilot-instructions.md`, `AGENTS.md`, or `CLAUDE.md`).
 
 Corresponds to plan.md pillar 1. This build covers presence, the
-AGENTS.md-to-Claude bridge, a length curve, a lightweight structure
+CLAUDE.md-to-AGENTS.md import, a length curve, a lightweight structure
 heuristic, section-signal coverage, CLAUDE.md `@path` import resolution,
 and entry-point parseability (plan-v2-fable.md §4.1).
 """
@@ -105,6 +105,18 @@ def _entrypoints(index: ArtifactIndex) -> list[ParsedDocument]:
 _BRIDGE_IMPORT_RE = re.compile(r"(?m)(?:^|\s)@([A-Za-z0-9_./-]+)")
 
 
+_ROOT_AGENTS_MD = PurePosixPath("AGENTS.md")
+
+
+def _import_targets(doc: ParsedDocument, path: PurePosixPath) -> set[str]:
+    """Repo-relative targets of the `@path` imports in the file at `path`. A
+    trailing dot is sentence punctuation ("See @AGENTS.md."), not the path's."""
+    return {
+        posixpath.normpath(posixpath.join(path.parent.as_posix(), token.rstrip(".")))
+        for token in _BRIDGE_IMPORT_RE.findall(md.strip_code(doc.body))
+    }
+
+
 def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, PurePosixPath]]:
     """Entry points to grade for shape and coverage. A pure bridge to another
     entry point (a CLAUDE.md holding only `@AGENTS.md`) is left out: its content
@@ -114,10 +126,7 @@ def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, Pur
     out = []
     for doc, path in zip(_entrypoints(index), paths):
         body = md.strip_code(doc.body)
-        targets = {
-            posixpath.normpath(posixpath.join(path.parent.as_posix(), token))
-            for token in _BRIDGE_IMPORT_RE.findall(body)
-        }
+        targets = _import_targets(doc, path)
         rest = re.sub(r"\s+", "", _BRIDGE_IMPORT_RE.sub("", body))
         if targets and targets <= graded - {path.as_posix()} and len(rest) < 40:
             continue
@@ -135,8 +144,7 @@ def _content_entrypoints(index: ArtifactIndex) -> list[tuple[ParsedDocument, Pur
     fix="Create a .github/copilot-instructions.md, AGENTS.md, or CLAUDE.md describing the project.",
     fix_by_platform=(
         (Platform.COPILOT, "Create a .github/copilot-instructions.md or AGENTS.md describing the project."),
-        (Platform.CLAUDE, "Create a CLAUDE.md (or an AGENTS.md bridged via a CLAUDE.md containing "
-                          "'@AGENTS.md') describing the project."),
+        (Platform.CLAUDE, "Create a CLAUDE.md or a root AGENTS.md describing the project."),
     ),
     effort="additive",
     objective_basis="None of the four documented entry-point paths exists in the scanned tree. "
@@ -179,33 +187,34 @@ def check_copilot_entrypoint(index: ArtifactIndex):
     id="foundation.claude.entrypoint", pillar=Pillar.FOUNDATION, scope=RuleScope.REPO,
     applicability=Applicability.PRESENCE, weight=4, severity=Severity.WARNING,
     source=RuleSource.SPEC, doc_url="https://code.claude.com/docs/en/memory",
-    summary="Claude Code has an entry point (CLAUDE.md or .claude/CLAUDE.md).",
+    summary="Claude Code has an entry point (CLAUDE.md, .claude/CLAUDE.md, or a root AGENTS.md).",
     platforms=(Platform.CLAUDE,),
-    why="Claude Code auto-loads only CLAUDE.md; without it Claude starts with no project memory.",
-    fix="Add a CLAUDE.md (or bridge an existing AGENTS.md with a CLAUDE.md containing '@AGENTS.md').",
+    why="Claude Code auto-loads CLAUDE.md, or AGENTS.md when there is no CLAUDE.md (v2.1.277 or later); "
+        "without either it starts with no project memory.",
+    fix="Add a CLAUDE.md or a root AGENTS.md with project instructions.",
     effort="additive",
     implies=("foundation.entrypoint.present",),
 )
 def check_claude_entrypoint(index: ArtifactIndex):
-    if index.claude_md:
+    """A root AGENTS.md counts: Claude Code reads it when there is no CLAUDE.md,
+    and when there is one, that is the entry point.
+
+    CLAUDE.local.md also turns that fallback off, but it is a personal file that
+    should not be in the repository; `safety.local-files.not-committed` reports
+    it, and counting it here would make a local scan differ from a remote one.
+    """
+    if index.claude_md or _ROOT_AGENTS_MD in index.agents_md_paths:
         return 1.0, []
-    # The suggested fix must match what actually exists in the repo: bridging
-    # to '@AGENTS.md' is only actionable when a root AGENTS.md is present.
-    # Otherwise the more common case (a .github/copilot-instructions.md entry
-    # point with no AGENTS.md at all, per plan-v2-fable.md's Copilot/Claude
-    # parity model) needs its own bridge target instead of a nonexistent one.
-    if PurePosixPath("AGENTS.md") in index.agents_md_paths:
+    # The suggested fix must match what actually exists in the repo.
+    if index.copilot_instructions is not None:
         message = (
-            "No CLAUDE.md found. Claude Code reads CLAUDE.md, not AGENTS.md directly — "
-            "bridge it with a CLAUDE.md containing '@AGENTS.md'."
-        )
-    elif index.copilot_instructions is not None:
-        message = (
-            "No CLAUDE.md found. Claude Code does not read .github/copilot-instructions.md — "
-            "bridge it with a CLAUDE.md containing '@.github/copilot-instructions.md'."
+            "No CLAUDE.md or root AGENTS.md found. Claude Code does not read "
+            ".github/copilot-instructions.md — bridge it with a CLAUDE.md containing "
+            "'@.github/copilot-instructions.md'."
         )
     else:
-        message = "No CLAUDE.md found; Claude Code starts every session with no project memory."
+        message = ("No CLAUDE.md or root AGENTS.md found; Claude Code starts every session "
+                   "with no project memory.")
     return 0.0, [Diagnostic(
         rule_id="foundation.claude.entrypoint", severity=Severity.WARNING,
         message=message,
@@ -216,22 +225,35 @@ def check_claude_entrypoint(index: ArtifactIndex):
     id="foundation.agentsmd.bridged", pillar=Pillar.FOUNDATION, scope=RuleScope.REPO,
     applicability=Applicability.QUALITY, weight=5, severity=Severity.WARNING,
     source=RuleSource.SPEC, doc_url="https://code.claude.com/docs/en/memory#agents-md",
-    summary="If AGENTS.md exists without CLAUDE.md, it must be bridged for Claude Code to see it.",
+    summary="If a root AGENTS.md and a CLAUDE.md both exist, CLAUDE.md must import AGENTS.md.",
     platforms=(Platform.CLAUDE,),
-    why="Claude Code reads CLAUDE.md, not AGENTS.md, so unbridged AGENTS.md content is invisible to it.",
-    fix="Create a CLAUDE.md containing '@AGENTS.md' to bridge the existing AGENTS.md.",
+    why="Claude Code reads AGENTS.md on its own only when there is no CLAUDE.md. With both present and "
+        "no import, it reads CLAUDE.md alone and never sees AGENTS.md.",
+    fix="Import AGENTS.md from the existing CLAUDE.md ('@AGENTS.md').",
     effort="mechanical",
 )
 def check_agentsmd_bridged(index: ArtifactIndex):
-    if not index.agents_md_paths:
-        return None  # N/A: no AGENTS.md to bridge
-    if index.claude_md is not None:
-        return 1.0, []
-    path = sorted(index.agents_md_paths)[0]
+    """Only the root AGENTS.md is judged; a nested one is a scoped file that a
+    root CLAUDE.md is not expected to import."""
+    if _ROOT_AGENTS_MD not in index.agents_md_paths:
+        return None
+    claude_docs = [
+        (a.rel_path, a.doc) for a in index.artifacts
+        if a.kind == ArtifactKind.ENTRYPOINT_CLAUDE and a.doc is not None
+    ]
+    if not claude_docs:
+        return None  # N/A: AGENTS.md is read directly, or CLAUDE.md's content is unknown
+    for path, doc in claude_docs:
+        if _ROOT_AGENTS_MD.as_posix() in _import_targets(doc, path):
+            return 1.0, []
+        if index.agents_md is not None and doc.body.strip() == index.agents_md.body.strip():
+            return 1.0, []  # a verbatim copy hides nothing from Claude Code
+    path = claude_docs[0][0]
+    token = posixpath.relpath(_ROOT_AGENTS_MD.as_posix(), path.parent.as_posix())
     return 0.0, [(path, Diagnostic(
         rule_id="foundation.agentsmd.bridged", severity=Severity.WARNING,
-        message="AGENTS.md exists but no CLAUDE.md bridges it. Claude Code reads CLAUDE.md, not AGENTS.md, "
-                "so this repository's AGENTS.md content is invisible to Claude Code.",
+        message=f"{path} does not import AGENTS.md. When both exist Claude Code reads only CLAUDE.md, so "
+                f"AGENTS.md is not loaded; add '@{token}' to {path}.",
     ))]
 
 
