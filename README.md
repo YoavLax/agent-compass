@@ -46,7 +46,7 @@ score changes.
 To host the web UI yourself, run `docker compose up` — see
 [Quickstart](#quickstart) below.
 
-> **Status: v1.2.0 "AgentCompass."** All eight scoring pillars are
+> **Status: v1.3.0 "AgentCompass."** All eight scoring pillars are
 > live with a catalog of 104 rules, platform sub-scores, waivers,
 > terminal/JSON/Markdown/SARIF reports, and a clone-free web UI. The original
 > design document is [`plan.md`](docs/plan.md); the v0.2.0 refactor plan is
@@ -339,7 +339,7 @@ raw score — it can't claim a higher maturity than the grade itself allows.
 
 Every rule is tagged by platform, so the report also carries separate
 `copilot` and `claude` scores and their **parity delta** — a rich `AGENTS.md`
-with no `CLAUDE.md` bridge shows up as a Copilot/Claude gap, not just a
+that `CLAUDE.md` does not import shows up as a Copilot/Claude gap, not just a
 buried warning.
 
 ## Commands

@@ -1176,6 +1176,19 @@ def check_scripts_help(doc: ParsedDocument):
 # references.*
 # =============================================================================
 
+_GITHUB_RELATIVE_RE = re.compile(r"(?:\.\./)+(?:blob|tree|raw)/[^/]+/(.+)")
+
+
+def _repo_path_of_github_link(ref: str) -> str | None:
+    """The repository path in a github.com-relative link, else None.
+
+    Skills that draft issue or PR comments link `../blob/<branch>/<path>`, which
+    resolves against the comment's page on github.com, not against SKILL.md.
+    """
+    match = _GITHUB_RELATIVE_RE.fullmatch(ref)
+    return posixpath.normpath(match.group(1)) if match else None
+
+
 @rule(
     id="skills.references.resolve", pillar=Pillar.SKILLS, scope=RuleScope.SKILL,
     applicability=Applicability.QUALITY, weight=5, severity=Severity.ERROR,
@@ -1233,7 +1246,10 @@ def check_references_resolve(doc: ParsedDocument, index: ArtifactIndex):
         target = posixpath.normpath(posixpath.join(base, ref))
         if target.startswith(".."):
             continue  # leaves the repository; nothing in the listing to check
-        if not index.tree.resolves(target):
+        if index.tree.resolves(target) or not index.tree.lists(target):
+            continue
+        github_path = _repo_path_of_github_link(ref)
+        if github_path is None or not index.tree.resolves(github_path):
             diags.append(Diagnostic(rule_id="skills.references.resolve", severity=Severity.ERROR,
                                      message=f"Referenced file does not exist in the scanned tree: '{ref}'."))
     return (1.0, []) if not diags else (0.0, diags)

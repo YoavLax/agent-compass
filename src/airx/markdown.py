@@ -21,6 +21,18 @@ from pathlib import PurePosixPath
 #: unstripped, so their contents were scanned as if they were live prose.
 CODE_BLOCK_RE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n(.*?)^[ \t]*(?:```|~~~)[ \t]*$", re.MULTILINE | re.DOTALL)
 
+#: One fence line: its marker run and its info string. An info string on a
+#: backtick fence cannot itself contain a backtick (CommonMark), which keeps an
+#: inline "```x```" from opening a block.
+_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*([^`\n]*?)[ \t]*$")
+
+#: An HTML comment. It renders to nothing, so a path in one is a note to
+#: maintainers ("Generated from ... Source: x.md in the y repo"), not a link.
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+#: A bare number such as "3.3" or "v1.2.0": a step or a version, never a file.
+_NUMBER_RE = re.compile(r"v?\d+(?:\.\d+)*", re.IGNORECASE)
+
 #: A *relative* Markdown link target. Absolute (`/x`) and pure `#anchor` links
 #: never match, and neither does anything carrying a URI scheme.
 #:
@@ -45,8 +57,10 @@ ANY_LINK_RE = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
 HEADING_LINE_RE = re.compile(r"^[ \t]*#{1,6}[ \t]+.*$", re.MULTILINE)
 
 #: A `source:` / `file:` / `include:` directive pointing at a companion file.
+#: The path must follow on the same line: a sentence ending in "file:" says
+#: nothing about whatever the next paragraph happens to start with.
 DIRECTIVE_RE = re.compile(
-    r"(?:source|file|include):\s*([A-Za-z0-9_.\-/]+\.[a-zA-Z0-9]+)", re.IGNORECASE,
+    r"(?:source|file|include):[ \t]*([A-Za-z0-9_.\-/]+\.[a-zA-Z0-9]+)", re.IGNORECASE,
 )
 
 #: An inline code span. Backtick-quoted text is how authors *mention* a path
@@ -60,6 +74,27 @@ CODE_SPAN_RE = re.compile(r"(`+)(?:(?!\1).)*?\1", re.DOTALL)
 LOAD_TRIGGER_RE = re.compile(r"(?:when|if|read .* (?:for|when|if)|run .* when)", re.IGNORECASE)
 
 
+def _fence_end(lines: list[str], start: int, *, nested: bool) -> int | None:
+    """Index of the line closing the fence opened at `start`, or None.
+
+    With `nested`, a fence carrying an info string inside the block opens an
+    inner block that needs its own closing fence.
+    """
+    marker = _FENCE_RE.match(lines[start]).group(1)
+    depth = 1
+    for i in range(start + 1, len(lines)):
+        match = _FENCE_RE.match(lines[i])
+        if match is None or match.group(1)[0] != marker[0] or len(match.group(1)) < len(marker):
+            continue
+        if match.group(2):
+            depth += nested
+            continue
+        depth -= 1
+        if depth == 0:
+            return i
+    return None
+
+
 def strip_code_blocks(body: str) -> str:
     """`body` with every fenced code block removed.
 
@@ -68,8 +103,28 @@ def strip_code_blocks(body: str) -> str:
     rather than live directives the agent should follow. Scanning them for
     references produces links to files that were never meant to exist, and (via
     ingest) network fetches for them.
+
+    A Markdown example that itself contains a "```bash" block is read as nested,
+    the way its author meant it. CommonMark would end the outer block at the
+    inner closing fence and turn the rest of the example into live prose. When
+    the fences do not balance that way, the CommonMark reading is used.
     """
-    return CODE_BLOCK_RE.sub("", body)
+    lines = body.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        end = None
+        if _FENCE_RE.match(lines[i]):
+            end = _fence_end(lines, i, nested=True)
+            if end is None:
+                end = _fence_end(lines, i, nested=False)
+        if end is None:
+            out.append(lines[i])
+            i += 1
+        else:
+            out.append("")
+            i = end + 1
+    return "\n".join(out)
 
 
 def strip_code(body: str) -> str:
@@ -93,7 +148,7 @@ def is_file_like(ref: str) -> bool:
     if ref.endswith("/"):
         return True
     name = ref.rsplit("/", 1)[-1]
-    if "." not in name:
+    if "." not in name or _NUMBER_RE.fullmatch(name):
         return False
     # ".ext" is the placeholder extension itself ("path/to/filename.ext",
     # shown literally in a template table of file links) — no real file ever
@@ -105,12 +160,12 @@ def extract_references(body: str) -> list[str]:
     """Companion-file references in `body`: relative Markdown links plus
     `source:`/`file:`/`include:` directives, de-duplicated, first-seen order.
 
-    Fenced code blocks and inline code spans are stripped first, link syntax
+    Fenced code blocks, inline code spans and HTML comments are stripped first, link syntax
     and heading lines are blanked out before directives are scanned, and
     targets that do not name a file are dropped (see `strip_code`,
     `ANY_LINK_RE`, `HEADING_LINE_RE`, `is_file_like`).
     """
-    body = strip_code(body)
+    body = HTML_COMMENT_RE.sub(" ", strip_code(body))
     refs: list[str] = []
     refs.extend(MD_LINK_RE.findall(body))
     # Directives are paragraph prose. Scanning link syntax for them reads a
